@@ -1,0 +1,9 @@
+/var/log/ipv6sync/cron.log {
+    weekly
+    rotate 4
+    compress
+    missingok
+    notifempty
+    copytruncate
+    create 0640 root root
+}

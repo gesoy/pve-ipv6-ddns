@@ -1,0 +1,20 @@
+[Unit]
+Description=IPv6Sync Web Panel (PVE IPv6 /72 subnet sync + Cloudflare DDNS)
+Documentation=https://github.com/Gesoy/pve-ipv6-ddns
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@INSTALL_DIR@
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=@INSTALL_DIR@
+ExecStart=/usr/bin/python3 -m ipv6sync serve
+Restart=always
+RestartSec=3
+PrivateTmp=yes
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

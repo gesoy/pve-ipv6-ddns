@@ -1,0 +1,35 @@
+# IPv6Sync 配置示例（复制到 /etc/ipv6sync/config.toml）
+# 修改后在下一分钟自动生效，或手动运行: ipv6sync run
+
+# PVE 获取上级公网 /64 的接口（通常是 vmbr0）
+wan_interface = "vmbr0"
+
+# 每个 /72 网段在 PVE 网桥上的网关偏移（1 = <网段>::1）
+gateway_offset = 1
+
+# 下发给 VM 的 DNS（同时经 DHCPv6 和 RA RDNSS 下发）
+dns_servers = ["2400:3200::1", "240c::6666"]
+
+# DHCPv6 租期（秒）：设短一点，前缀变了以后 VM 尽快换新地址
+preferred_lifetime = 120
+valid_lifetime = 300
+renew_timer = 60
+
+# 系统文件路径（一般不用改）
+kea_config = "/etc/kea/kea-dhcp6.conf"
+radvd_config = "/etc/radvd.conf"
+state_file = "/var/lib/ipv6sync/state.json"
+
+# 前缀变化后是否自动触发一次 DDNS 同步（需在面板中配置 Cloudflare）
+auto_ddns = true
+ddns_delay = 25
+
+# 内网 /72 网段列表，可添加多个 [[segments]] 块
+# 注意：subnet_index 的 0 号 /72 会覆盖 PVE 外网口自己所在的 /64 网段，建议从 1 开始
+[[segments]]
+interface = "vmbr1"       # PVE 上已存在的内网网桥（不要填外网口）
+subnet_index = 1          # 1 => <前缀>:100::/72
+pool_start = 2            # 动态地址池起始主机偏移（2 => ::2）
+pool_end = 50             # 动态地址池结束主机偏移
+# 固定分配（可选，键 = 虚拟机 MAC 或 DUID，值 = 主机偏移）
+# reservations = { "bc:24:11:11:22:33" = 10 }

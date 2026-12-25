@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pve-ipv6sync"
+version = "1.1.0"
+description = "PVE dynamic IPv6 /72 subnet sync and Cloudflare AAAA DDNS"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "IPv6Sync contributors" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Gesoy/pve-ipv6-ddns"
+Issues = "https://github.com/Gesoy/pve-ipv6-ddns/issues"
+
+[project.scripts]
+ipv6sync = "ipv6sync.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ipv6sync = ["web/*.html"]

@@ -1,0 +1,1524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IPv6Sync · PVE DDNS 管理面板</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-sub: #f8fafc;
+    --sidebar-bg: #0f172a;
+    --sidebar-border: rgba(255, 255, 255, 0.08);
+    --border: #e2e8f0;
+    --border-light: #f1f5f9;
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #64748b;
+    --muted-2: #94a3b8;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --primary-border: #bfdbfe;
+    --green: #16a34a;
+    --green-soft: #f0fdf4;
+    --green-border: #bbf7d0;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --red-border: #fecaca;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --amber-border: #fde68a;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 10px 30px -8px rgba(15, 23, 42, 0.18);
+    --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased; overflow-x: hidden;
+  }
+  .hidden { display: none !important; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+
+  /* ================= 登录页 ================= */
+  .login-wrap {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 0%, #e0edff 0%, var(--bg) 55%); padding: 20px;
+  }
+  .login-card {
+    width: 400px; max-width: 100%; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 14px; padding: 36px 32px 28px;
+    box-shadow: 0 20px 50px -20px rgba(15, 23, 42, 0.15);
+  }
+  .login-logo {
+    width: 44px; height: 44px; border-radius: 11px; background: var(--sidebar-bg);
+    display: flex; align-items: center; justify-content: center; color: #60a5fa; margin-bottom: 20px;
+  }
+  .login-card h1 { margin: 0 0 6px; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+  .login-card .sub { color: var(--muted); font-size: 13px; margin-bottom: 26px; }
+  .login-foot { text-align: center; color: #94a3b8; font-size: 12px; margin-top: 18px; }
+
+  /* ================= 整体骨架 ================= */
+  .app { display: flex; min-height: 100vh; width: 100%; }
+
+  .sidebar {
+    width: 224px; flex: 0 0 224px; background: var(--sidebar-bg); color: #cbd5e1;
+    position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; z-index: 30;
+  }
+  .brand {
+    padding: 22px 20px 20px; display: flex; align-items: center; gap: 12px;
+    border-bottom: 1px solid var(--sidebar-border); flex-shrink: 0;
+  }
+  .brand-icon {
+    width: 34px; height: 34px; border-radius: 9px; background: rgba(59, 130, 246, 0.16);
+    color: #60a5fa; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .brand-name { font-size: 15px; font-weight: 650; color: #f8fafc; letter-spacing: -0.01em; line-height: 1.2; }
+  .brand-sub { font-size: 11px; color: #64748b; margin-top: 3px; }
+
+  .nav { padding: 18px 12px; flex: 1; }
+  .nav-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; padding: 0 10px 8px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 11px; width: 100%;
+    padding: 9px 12px; margin-bottom: 3px; border-radius: 8px; border: none;
+    background: transparent; color: #94a3b8; font-size: 13.5px; font-weight: 500;
+    cursor: pointer; text-align: left; transition: all .15s; font-family: inherit;
+  }
+  .nav-item:hover { background: rgba(255, 255, 255, 0.05); color: #e2e8f0; }
+  .nav-item.active { background: rgba(37, 99, 235, 0.18); color: #f8fafc; }
+  .nav-item.active svg { color: #60a5fa; }
+  .nav-count {
+    margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1); color: #cbd5e1;
+  }
+  .nav-item.active .nav-count { background: var(--primary); color: #fff; }
+
+  .sidebar-footer { padding: 14px 12px 16px; border-top: 1px solid var(--sidebar-border); flex-shrink: 0; }
+  .health-pill {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 10px;
+    border-radius: 8px; background: rgba(255, 255, 255, 0.04); font-size: 12px; color: #94a3b8;
+  }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; flex-shrink: 0; }
+  .dot.red { background: #ef4444; }
+  .dot.gray { background: #94a3b8; }
+  .dot.amber { background: #f59e0b; }
+  .sidebar-foot-btns { display: flex; gap: 6px; }
+  .btn-ghost-dark {
+    flex: 1; background: transparent; border: 1px solid var(--sidebar-border); color: #94a3b8;
+    border-radius: 7px; padding: 6px 8px; font-size: 12px; cursor: pointer; transition: all .15s;
+  }
+  .btn-ghost-dark:hover { background: rgba(255, 255, 255, 0.06); color: #f8fafc; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    min-height: 66px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 12px 28px;
+    position: sticky; top: 0; z-index: 20; gap: 16px; flex-wrap: wrap;
+  }
+  .page-title { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  .page-desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+  .content { padding: 24px 28px 48px; max-width: 1200px; width: 100%; margin: 0 auto; }
+  .content-wide { max-width: 1320px; }
+
+  /* ================= 按钮与表单 ================= */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 8px 14px; border-radius: var(--radius-sm); border: 1px solid transparent;
+    font-size: 13px; font-weight: 550; cursor: pointer; transition: all .15s;
+    font-family: inherit; line-height: 1.4; white-space: nowrap;
+  }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; box-shadow: var(--shadow-sm); }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-secondary { background: var(--surface); border-color: var(--border); color: var(--text-2); box-shadow: var(--shadow-sm); }
+  .btn-secondary:hover:not(:disabled) { background: var(--surface-sub); border-color: #cbd5e1; }
+  .btn-sm { padding: 5px 11px; font-size: 12px; }
+  .btn-icon { padding: 8px; }
+  .btn-block { width: 100%; }
+  .spin { animation: rotate 1s linear infinite; }
+  @keyframes rotate { to { transform: rotate(360deg); } }
+
+  input[type=text], input[type=password], input[type=number], select {
+    width: 100%; padding: 8px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font-size: 13px; background: var(--surface); color: var(--text); outline: none;
+    transition: border-color .15s, box-shadow .15s; font-family: inherit;
+  }
+  input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+  input::placeholder { color: #94a3b8; }
+
+  .field { margin-bottom: 18px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label { display: block; font-size: 13px; font-weight: 550; color: var(--text-2); margin-bottom: 6px; }
+  .field .hint { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+  .input-group { display: flex; align-items: stretch; min-width: 0; }
+  .input-group input { border-top-right-radius: 0; border-bottom-right-radius: 0; min-width: 0; }
+  .input-addon {
+    display: inline-flex; align-items: center; padding: 0 11px; border: 1px solid var(--border); border-left: none;
+    background: var(--surface-sub); color: var(--muted); font-size: 12px; border-top-right-radius: var(--radius-sm);
+    border-bottom-right-radius: var(--radius-sm); font-family: var(--mono); max-width: 55%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0;
+  }
+
+  /* 开关 Switch */
+  .switch { position: relative; display: inline-block; width: 34px; height: 20px; flex-shrink: 0; cursor: pointer; vertical-align: middle; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch-slider { position: absolute; inset: 0; background: #cbd5e1; border-radius: 999px; transition: .2s; }
+  .switch-slider:before {
+    content: ""; position: absolute; width: 14px; height: 14px; left: 3px; bottom: 3px;
+    background: #fff; border-radius: 50%; transition: .2s;
+  }
+  .switch input:checked + .switch-slider { background: var(--primary); }
+  .switch input:checked + .switch-slider:before { transform: translateX(14px); }
+
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    padding: 14px 0; border-bottom: 1px solid var(--border-light);
+  }
+  .switch-row:first-child { padding-top: 2px; }
+  .switch-row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .switch-row .t { font-size: 13.5px; font-weight: 550; color: var(--text); }
+  .switch-row .d { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+
+  .seg-control { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 8px; gap: 2px; flex-wrap: wrap; }
+  .seg-btn {
+    border: none; background: transparent; padding: 6px 14px; font-size: 12.5px; font-weight: 500;
+    color: var(--muted); border-radius: 6px; cursor: pointer; transition: all .15s;
+    font-family: inherit; white-space: nowrap;
+  }
+  .seg-btn.active { background: #fff; color: var(--text); box-shadow: var(--shadow-sm); font-weight: 600; }
+
+  /* ================= 卡片与指标 ================= */
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); margin-bottom: 20px; min-width: 0;
+  }
+  .card-hd {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .card-title { font-size: 14px; font-weight: 650; margin: 0; }
+  .card-sub { font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 3px; }
+  .card-bd { padding: 20px; }
+
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+  .metric { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow-sm); min-width: 0; }
+  .metric-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 8px; }
+  .metric-lbl { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+  .metric-icon { color: #94a3b8; flex-shrink: 0; }
+  .metric-val { font-family: var(--mono); font-size: 18px; font-weight: 600; color: var(--text); letter-spacing: -0.02em; word-break: break-word; line-height: 1.35; }
+  .metric-sub { font-size: 12px; color: var(--muted); margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .overview-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+
+  /* ================= 徽章 ================= */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px;
+    font-size: 12px; font-weight: 500; line-height: 1.6; white-space: nowrap;
+  }
+  .badge-green { background: var(--green-soft); color: #15803d; border: 1px solid var(--green-border); }
+  .badge-red { background: var(--red-soft); color: #b91c1c; border: 1px solid var(--red-border); }
+  .badge-amber { background: var(--amber-soft); color: #b45309; border: 1px solid var(--amber-border); }
+  .badge-gray { background: #f8fafc; color: #475569; border: 1px solid var(--border); }
+  .badge-blue { background: var(--primary-soft); color: #1d4ed8; border: 1px solid var(--primary-border); }
+
+  .status-tag { display: flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex-shrink: 0; }
+  .status-dot.synced { background: #16a34a; }
+  .status-dot.error, .status-dot.conflict { background: #dc2626; }
+  .status-dot.no_ip { background: #f59e0b; }
+  .status-text-green { color: #15803d; font-weight: 500; }
+  .status-text-red { color: #b91c1c; font-weight: 500; }
+  .status-text-amber { color: #b45309; font-weight: 500; }
+  .status-text-muted { color: #64748b; font-weight: 500; }
+  .ov-col-ip-sub { display: none; }
+
+  /* ================= 表格 ================= */
+  .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left; padding: 11px 16px; background: var(--surface-sub); color: var(--muted);
+    font-size: 12px; font-weight: 550; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  td { padding: 13px 16px; border-bottom: 1px solid var(--border-light); font-size: 13px; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: #fafcff; }
+  .empty-cell { padding: 40px 20px !important; text-align: center; color: var(--muted); font-size: 13px; }
+
+  .vm-cell-name { font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 7px; max-width: 210px; min-width: 0; }
+  .vm-cell-name > span:not(.dot):not(.tag-type) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vm-cell-meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
+  .tag-type { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: #f1f5f9; color: #475569; font-weight: 600; line-height: 1.7; flex-shrink: 0; }
+  .fqdn-text { word-break: break-all; line-height: 1.5; }
+  .row-err { font-size: 11.5px; color: #b91c1c; margin-top: 3px; width: 170px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+
+  .copy-cell { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; }
+  .copy-btn {
+    border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 3px;
+    border-radius: 4px; display: inline-flex; flex-shrink: 0;
+  }
+  .copy-btn:hover { color: var(--primary); background: var(--primary-soft); }
+
+  /* ================= 工具条 / 横幅 ================= */
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .search-box { position: relative; width: 240px; }
+  .search-box svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #94a3b8; }
+  .search-box input { padding-left: 32px; padding-top: 6px; padding-bottom: 6px; font-size: 12.5px; }
+
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--primary-soft); border: 1px solid var(--primary-border); color: #1e40af;
+    border-radius: var(--radius); padding: 10px 16px; margin-bottom: 20px; font-size: 12.5px;
+  }
+
+  .seg-item { padding: 12px 0; border-bottom: 1px solid var(--border-light); }
+  .seg-item:first-child { padding-top: 0; }
+  .seg-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .seg-item-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .seg-item-name { font-weight: 600; font-size: 12.5px; }
+  .seg-item-net { font-family: var(--mono); font-size: 12px; color: var(--text-2); word-break: break-all; }
+  .seg-item-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+
+  .kv-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border-light); font-size: 12.5px; }
+  .kv-row:last-child { border-bottom: none; }
+  .kv-key { color: var(--muted); flex-shrink: 0; }
+  .kv-val { color: var(--text-2); font-weight: 500; text-align: right; word-break: break-all; }
+
+  /* ================= 弹窗 ================= */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 90; padding: 16px;
+  }
+  .modal {
+    background: var(--surface); border-radius: 14px; width: 480px; max-width: 100%;
+    max-height: calc(100vh - 32px); display: flex; flex-direction: column;
+    box-shadow: var(--shadow-md); overflow: hidden;
+  }
+  .modal-hd {
+    padding: 18px 22px 14px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: flex-start; flex-shrink: 0;
+  }
+  .modal-hd h3 { margin: 0; font-size: 16px; font-weight: 650; word-break: break-word; }
+  .modal-hd .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .modal-close { border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 4px; border-radius: 6px; flex-shrink: 0; }
+  .modal-close:hover { background: #f1f5f9; color: var(--text); }
+  .modal-bd { padding: 20px 22px; overflow-y: auto; }
+  .modal-ft {
+    padding: 14px 22px; background: var(--surface-sub); border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 10px; flex-shrink: 0;
+  }
+
+  .info-box {
+    background: var(--surface-sub); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-size: 12px; color: var(--text-2); line-height: 1.6;
+  }
+  .preview-box {
+    background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px;
+    padding: 10px 12px; margin-top: 10px; font-size: 12px; color: var(--muted);
+  }
+  .preview-box strong { color: var(--primary); font-family: var(--mono); font-weight: 600; word-break: break-all; }
+
+  /* Toast：放到右下角，避开顶栏按钮与横幅 */
+  #toast-box { position: fixed; bottom: 22px; right: 22px; z-index: 120; display: flex; flex-direction: column; gap: 10px; max-width: min(400px, calc(100vw - 32px)); pointer-events: none; }
+  .toast {
+    pointer-events: auto; padding: 12px 15px; border-radius: 10px; background: #0f172a; color: #f8fafc;
+    box-shadow: var(--shadow-md); font-size: 13px; line-height: 1.5; display: flex; align-items: flex-start; gap: 10px;
+    animation: slideIn .18s ease-out; word-break: break-word;
+  }
+  .toast.ok { border-left: 3px solid #22c55e; }
+  .toast.err { border-left: 3px solid #ef4444; }
+  .toast.info { border-left: 3px solid #60a5fa; }
+  @keyframes slideIn { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  @media (max-width: 1150px) {
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .overview-grid { grid-template-columns: minmax(0, 1fr); }
+    .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 860px) {
+    .sidebar {
+      position: fixed; left: 0; top: 0; bottom: 0; width: 62px; flex: 0 0 62px; height: 100vh;
+    }
+    .sidebar .brand-text, .sidebar .nav-label, .sidebar .nav-item .nav-text, .sidebar .nav-count, .sidebar .sidebar-footer { display: none; }
+    .sidebar .brand { justify-content: center; padding: 18px 0; }
+    .sidebar .nav { padding: 14px 8px; }
+    .sidebar .nav-item { justify-content: center; padding: 11px 0; }
+    .main { margin-left: 62px; width: calc(100% - 62px); }
+    .topbar { padding: 12px 14px; gap: 8px; }
+    .page-title { font-size: 15px; }
+    .page-desc { display: none; }
+    .content { padding: 16px 12px 36px; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .metric { padding: 12px; }
+    .metric-val { font-size: 14px; }
+    .field-row { grid-template-columns: 1fr; gap: 14px; }
+    .search-box { width: 100%; }
+    .toolbar-left { width: 100%; }
+    .card-bd { padding: 16px; }
+    th, td { padding: 11px 12px; }
+    .ov-col-ip { display: none; }
+    .ov-col-ip-sub { display: block; font-size: 11px; color: var(--muted); font-family: var(--mono); word-break: break-all; margin-top: 3px; }
+    .status-tag { white-space: nowrap; }
+    #toast-box { left: 74px; right: 12px; bottom: 14px; max-width: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= 登录页 ================= -->
+<div id="view-login" class="login-wrap">
+  <div class="login-card">
+    <div class="login-logo">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></svg>
+    </div>
+    <h1>登录管理面板</h1>
+    <div class="sub">PVE IPv6 子网划分与 Cloudflare 自动 DDNS</div>
+    <form id="login-form">
+      <div class="field">
+        <label>访问密码</label>
+        <input type="password" id="login-pw" placeholder="请输入面板密码" autocomplete="current-password" required>
+      </div>
+      <button type="submit" id="btn-login" class="btn btn-primary btn-block" style="margin-top:16px;padding:10px;">登 录</button>
+    </form>
+    <div class="login-foot" id="login-demo-hint"></div>
+  </div>
+</div>
+
+<!-- ================= 主应用（默认隐藏，鉴权通过后才显示） ================= -->
+<div id="view-app" class="app hidden">
+  <!-- 左侧导航 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">IPv6Sync</div>
+        <div class="brand-sub">PVE · Cloudflare DDNS</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-label">管理</div>
+      <button class="nav-item active" data-page="overview" title="运行概览" onclick="switchPage('overview')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span class="nav-text">运行概览</span>
+      </button>
+      <button class="nav-item" data-page="mappings" title="域名映射" onclick="switchPage('mappings')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <span class="nav-text">域名映射</span>
+        <span class="nav-count" id="nav-map-count">0</span>
+      </button>
+      <button class="nav-item" data-page="settings" title="Cloudflare 设置" onclick="switchPage('settings')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+        <span class="nav-text">Cloudflare 设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="health-pill" id="side-health">
+        <span class="dot" id="side-dot"></span>
+        <span id="side-health-text">服务运行中</span>
+      </div>
+      <div class="sidebar-foot-btns">
+        <button class="btn-ghost-dark" onclick="openPwModal()">改密码</button>
+        <button class="btn-ghost-dark" onclick="logout()">退出</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右侧主区域 -->
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h1 class="page-title" id="top-title">运行概览</h1>
+        <div class="page-desc" id="top-desc">监控公网 IPv6 前缀、/72 网段与 DDNS 同步状态</div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-secondary btn-icon" id="btn-refresh" title="刷新状态" onclick="loadStatus(true, true)">
+          <svg id="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+        </button>
+        <button class="btn btn-primary" id="btn-global-sync" onclick="syncNow(this)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          立即同步 DDNS
+        </button>
+      </div>
+    </header>
+
+    <div class="content" id="content-container">
+      <!-- 演示模式提示：放右栏上方对齐内容区 -->
+      <div id="demo-banner" class="banner hidden">
+        <div>当前为 <b>本地演示模式</b>：使用模拟数据，不会修改真实 Cloudflare 或 PVE 配置。</div>
+        <button class="btn btn-sm btn-secondary" onclick="demoChangePrefix(this)">模拟上级前缀变化（断电重连）</button>
+      </div>
+
+      <!-- ========== 页面 1：运行概览 ========== -->
+      <section id="page-overview">
+        <div class="metrics">
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-lbl">当前公网 /64 前缀</span>
+              <svg class="metric-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></svg>
+            </div>
+            <div class="metric-val" id="m-prefix" style="font-size:15px;">-</div>
+            <div class="metric-sub" id="m-wanif">出口网卡 -</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-lbl">PVE 公网 IPv6</span>
+              <svg class="metric-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M6 12h.01"/></svg>
+            </div>
+            <div class="metric-val" id="m-wanip" style="font-size:13px;line-height:1.55;">-</div>
+            <div class="metric-sub">供“跟随 PVE 公网”模式使用</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-lbl">域名同步进度</span>
+              <svg class="metric-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07"/></svg>
+            </div>
+            <div class="metric-val" id="m-map-stats">-</div>
+            <div class="metric-sub" id="m-map-sub">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-lbl">上次 DDNS 同步</span>
+              <span id="m-sync-dot" class="dot gray"></span>
+            </div>
+            <div class="metric-val" id="m-sync-time" style="font-size:14px;">尚未同步</div>
+            <div class="metric-sub" id="m-sync-msg" title="">-</div>
+          </div>
+        </div>
+
+        <div class="overview-grid">
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-hd">
+              <div>
+                <h3 class="card-title">域名同步状态</h3>
+                <div class="card-sub">悬停查看详情，点击“域名映射”修改单台规则</div>
+              </div>
+              <button class="btn btn-sm btn-secondary" onclick="switchPage('mappings')">管理全部映射 →</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>虚拟机</th><th>映射域名</th><th class="ov-col-ip">当前 IPv6</th><th>状态</th></tr>
+                </thead>
+                <tbody id="ov-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-hd">
+              <h3 class="card-title">托管的 /72 网段</h3>
+              <span class="muted" style="font-size:12px;" id="seg-count-lbl"></span>
+            </div>
+            <div class="card-bd" id="seg-list-bd">
+              <div class="muted" style="font-size:12.5px;">尚未读取到 /72 网段信息。请先在 config.py 配好并运行 ipv6sync。</div>
+            </div>
+            <div style="padding:12px 20px;border-top:1px solid var(--border);">
+              <button class="btn btn-sm btn-secondary btn-block" id="btn-ov-ipsync" onclick="runIPv6Sync(this)">立即检查并同步 /72 网段</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 页面 2：域名映射 ========== -->
+      <section id="page-mappings" class="hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <div class="search-box">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="text" id="map-search" placeholder="搜索名称、VMID 或域名..." oninput="renderMappingsPage()">
+              </div>
+              <select id="map-filter" style="width:130px;padding:6px 10px;font-size:12.5px;" onchange="renderMappingsPage()">
+                <option value="all">全部状态</option>
+                <option value="synced">已同步</option>
+                <option value="abnormal">异常 / 冲突</option>
+                <option value="disabled">已停用</option>
+              </select>
+            </div>
+            <div class="toolbar-right muted" style="font-size:12px;" id="map-summary-text"></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:64px;">启用</th>
+                  <th style="min-width:170px;">虚拟机 / 容器</th>
+                  <th style="min-width:210px;">映射域名 (AAAA)</th>
+                  <th style="min-width:200px;">当前 IPv6 地址</th>
+                  <th style="min-width:110px;">同步状态</th>
+                  <th style="width:76px;text-align:right;">操作</th>
+                </tr>
+              </thead>
+              <tbody id="map-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 页面 3：Cloudflare 设置 ========== -->
+      <section id="page-settings" class="hidden">
+        <div class="settings-layout">
+          <!-- 左列：表单 -->
+          <div>
+            <div class="card">
+              <div class="card-hd">
+                <div>
+                  <h3 class="card-title">Cloudflare 认证凭据</h3>
+                  <div class="card-sub">推荐使用仅授权单个域名 Zone DNS 编辑权限的 API Token</div>
+                </div>
+                <span class="badge badge-green hidden" id="auth-saved-badge">凭据已保存</span>
+              </div>
+              <div class="card-bd">
+                <div class="field">
+                  <label>认证方式</label>
+                  <div class="seg-control">
+                    <button type="button" class="seg-btn active" id="tab-token" onclick="setAuthTab('token')">API Token（推荐）</button>
+                    <button type="button" class="seg-btn" id="tab-global" onclick="setAuthTab('global_key')">Global API Key</button>
+                  </div>
+                </div>
+
+                <div class="field" id="field-token">
+                  <label>Cloudflare API Token</label>
+                  <input type="password" id="cfg-token" placeholder="留空则保持已保存的 Token 不变" autocomplete="off">
+                  <div class="hint" id="token-hint">所需权限：Zone → DNS → Edit（区域资源限定为你的域名）。</div>
+                </div>
+
+                <div id="gkey-wrap" class="hidden">
+                  <div class="field">
+                    <label>Cloudflare 账号邮箱</label>
+                    <input type="text" id="cfg-email" placeholder="you@example.com">
+                  </div>
+                  <div class="field">
+                    <label>Global API Key</label>
+                    <input type="password" id="cfg-gkey" placeholder="留空则保持已保存的 Key 不变" autocomplete="off">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hd">
+                <div>
+                  <h3 class="card-title">域名与记录参数</h3>
+                  <div class="card-sub">所有虚拟机默认映射为 &lt;虚拟机名&gt;.&lt;基础域名&gt;</div>
+                </div>
+              </div>
+              <div class="card-bd">
+                <div class="field">
+                  <label>基础域名（Base Host）*</label>
+                  <input type="text" id="cfg-base-host" placeholder="host.464688.xyz" oninput="updatePreviewHost()">
+                  <div class="hint" id="host-preview-hint">例如虚拟机 debian 将解析到 debian.host.464688.xyz</div>
+                </div>
+                <div class="field-row field">
+                  <div>
+                    <label>Zone 名称（可选）</label>
+                    <input type="text" id="cfg-zone-name" placeholder="自动识别，如 464688.xyz">
+                    <div class="hint">多级子域识别失败时手动填写顶级区域名</div>
+                  </div>
+                  <div>
+                    <label>记录 TTL（秒）</label>
+                    <input type="number" id="cfg-ttl" min="60" max="86400" value="60">
+                    <div class="hint">仅 DNS 直连模式生效，代理模式下强制为 Auto</div>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>自动同步间隔（秒）</label>
+                  <input type="number" id="cfg-interval" min="15" max="86400" value="60">
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">同步策略</h3></div>
+              <div class="card-bd">
+                <div class="switch-row">
+                  <div>
+                    <div class="t">启用 Cloudflare 代理（橙色云）</div>
+                    <div class="d">流量经 Cloudflare CDN 转发，仅支持 HTTP/HTTPS 等 CF 支持端口；关闭则为纯 DNS 直连（推荐 IPv6 直连）</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="cfg-proxied"><span class="switch-slider"></span></label>
+                </div>
+                <div class="switch-row">
+                  <div>
+                    <div class="t">包含 LXC 容器</div>
+                    <div class="d">自动映射 LXC 容器名称对应的 AAAA 记录</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="cfg-include-lxc"><span class="switch-slider"></span></label>
+                </div>
+                <div class="switch-row">
+                  <div>
+                    <div class="t">包含已关机的虚拟机</div>
+                    <div class="d">关机状态的虚拟机默认不显示在映射列表中</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="cfg-include-stopped"><span class="switch-slider"></span></label>
+                </div>
+                <div class="switch-row">
+                  <div>
+                    <div class="t">自动清理无用记录</div>
+                    <div class="d">当虚拟机改名、被删除或停用映射时，自动删除本面板此前创建的对应旧 AAAA 记录</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="cfg-cleanup"><span class="switch-slider"></span></label>
+                </div>
+                <div class="switch-row">
+                  <div>
+                    <div class="t">允许覆盖同名记录</div>
+                    <div class="d">默认关闭以保护手工创建的 DNS 记录；开启后若同名域名已存在（非本面板创建），将被覆盖</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="cfg-overwrite"><span class="switch-slider"></span></label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右列：侧边摘要 + 吸底操作 -->
+          <div style="position:sticky;top:90px;">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">配置状态</h3></div>
+              <div class="card-bd" style="padding-top:10px;padding-bottom:10px;">
+                <div class="kv-row"><span class="kv-key">识别到的 Zone</span><span class="kv-val mono" id="side-zone-name">尚未识别</span></div>
+                <div class="kv-row"><span class="kv-key">示例映射</span><span class="kv-val mono" id="side-example-fqdn">debian.host.464688.xyz</span></div>
+                <div class="kv-row"><span class="kv-key">记录类型</span><span class="kv-val">AAAA (IPv6)</span></div>
+                <div class="kv-row"><span class="kv-key">代理状态</span><span class="kv-val" id="side-proxy-mode">DNS 直连（灰色云）</span></div>
+                <div class="kv-row"><span class="kv-key">生效方式</span><span class="kv-val">保存后自动同步</span></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-bd" style="display:flex;flex-direction:column;gap:10px;">
+                <button class="btn btn-primary btn-block" id="btn-save-settings" onclick="saveSettings(this)">保存设置并立即同步</button>
+                <button class="btn btn-secondary btn-block" id="btn-test-cf" onclick="testCF(this)">测试 Cloudflare 连接</button>
+                <div class="muted" style="font-size:11.5px;line-height:1.5;">点“测试”会优先验证当前输入框里的新凭据；留空则测试已保存的凭据。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 单台虚拟机配置弹窗 ================= -->
+<div id="vm-modal" class="modal-mask hidden" onclick="if(event.target===this)closeVmModal()">
+  <form class="modal" id="vm-form">
+    <div class="modal-hd">
+      <div>
+        <h3 id="vm-modal-title">配置域名映射</h3>
+        <div class="sub" id="vm-modal-sub"></div>
+      </div>
+      <button type="button" class="modal-close" onclick="closeVmModal()" aria-label="关闭">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-bd">
+      <input type="hidden" id="m-vmid">
+      <div class="switch-row" style="padding-top:0;margin-bottom:16px;">
+        <div>
+          <div class="t">启用该虚拟机的 DDNS</div>
+          <div class="d">停用后不再更新此域名（启用“自动清理”时会移除已有记录）</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="m-enabled"><span class="switch-slider"></span></label>
+      </div>
+
+      <div class="field">
+        <label>子域名前缀</label>
+        <div class="input-group">
+          <input type="text" id="m-sub" placeholder="留空使用虚拟机名称" oninput="updateModalPreview()">
+          <span class="input-addon" id="m-sub-suffix" title="">.host.464688.xyz</span>
+        </div>
+        <div class="hint">仅支持小写字母、数字、连字符（可用点分级）。留空时中文名会自动转为 vm-VMID 格式（如 vm-102）。</div>
+      </div>
+
+      <div class="field">
+        <label>IPv6 地址来源</label>
+        <div class="seg-control" style="display:flex;width:100%;flex-wrap:nowrap;">
+          <button type="button" class="seg-btn active" data-mode="auto" style="flex:1;padding-left:4px;padding-right:4px;" onclick="setModalMode('auto')">自动检测</button>
+          <button type="button" class="seg-btn" data-mode="wan" style="flex:1;padding-left:4px;padding-right:4px;" onclick="setModalMode('wan')">跟随 PVE 公网</button>
+          <button type="button" class="seg-btn" data-mode="manual" style="flex:1;padding-left:4px;padding-right:4px;" onclick="setModalMode('manual')">手动指定</button>
+        </div>
+      </div>
+
+      <div class="field hidden" id="m-manual-wrap">
+        <label>手动指定的公网 IPv6</label>
+        <input type="text" id="m-manual-ip" class="mono" placeholder="240e:..." oninput="updateModalPreview()">
+        <div class="hint" id="m-ip-err" style="color:#dc2626;"></div>
+      </div>
+
+      <div class="info-box" id="m-info-box"></div>
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn btn-secondary" onclick="closeVmModal()">取消</button>
+      <button type="submit" class="btn btn-primary" id="btn-save-vm">保存并同步</button>
+    </div>
+  </form>
+</div>
+
+<!-- ================= PVE 本机映射弹窗 ================= -->
+<div id="host-modal" class="modal-mask hidden" onclick="if(event.target===this)closeSelfModal()">
+  <form class="modal" id="host-form" style="width:460px;">
+    <div class="modal-hd">
+      <div>
+        <h3>PVE 本机映射</h3>
+        <div class="sub">把 PVE 宿主机自身的公网 IPv6 绑定到一个子域名</div>
+      </div>
+      <button type="button" class="modal-close" onclick="closeSelfModal()" aria-label="关闭">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-bd">
+      <div class="switch-row" style="padding-top:0;margin-bottom:16px;">
+        <div>
+          <div class="t">启用 PVE 本机 DDNS</div>
+          <div class="d">关闭后不再更新 pve 域名（已创建的记录会被清理）</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="h-enabled"><span class="switch-slider"></span></label>
+      </div>
+      <div class="field">
+        <label>子域名前缀</label>
+        <div class="input-group">
+          <input type="text" id="h-sub" placeholder="pve" oninput="updateSelfPreview()">
+          <span class="input-addon" id="h-sub-suffix">.host.464688.xyz</span>
+        </div>
+        <div class="preview-box">预览：<strong id="h-preview-fqdn">pve.host.464688.xyz</strong></div>
+      </div>
+      <div class="switch-row" style="border-bottom:none;padding-bottom:0;">
+        <div>
+          <div class="t">同时把基础域名指向 PVE 本机</div>
+          <div class="d">勾选后 <span class="mono" id="h-root-name">host.464688.xyz</span> 也指向同一个 IPv6（请确认该域名没有其他用途）</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="h-bind-root"><span class="switch-slider"></span></label>
+      </div>
+      <div class="info-box" style="margin-top:14px;">
+        <div>PVE 当前公网 IPv6：<b class="mono" id="h-wan-ip" style="font-size:11.5px;">-</b></div>
+        <div style="margin-top:4px;">地址来源：<span id="h-wan-source">vmbr0（自动跟随前缀变化）</span></div>
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn btn-secondary" onclick="closeSelfModal()">取消</button>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </div>
+  </form>
+</div>
+
+<!-- ================= 修改密码弹窗 ================= -->
+<div id="pw-modal" class="modal-mask hidden" onclick="if(event.target===this)closePwModal()">
+  <form class="modal" style="width:400px;" id="pw-form">
+    <div class="modal-hd">
+      <div><h3>修改面板密码</h3></div>
+      <button type="button" class="modal-close" onclick="closePwModal()" aria-label="关闭">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-bd">
+      <div class="field">
+        <label>当前密码</label>
+        <input type="password" id="pw-old" required autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label>新密码（至少 8 位）</label>
+        <input type="password" id="pw-new" minlength="8" required autocomplete="new-password">
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn btn-secondary" onclick="closePwModal()">取消</button>
+      <button type="submit" class="btn btn-primary">确认修改</button>
+    </div>
+  </form>
+</div>
+
+<div id="toast-box"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+let currentPage = 'overview';
+let authTab = 'token';
+let modalMode = 'auto';
+let settingsLoaded = false;
+let settingsDirty = false;
+let lastData = null;
+let pollTimer = null;
+let demoMode = false;
+let modalVmCache = null;
+
+const ICON_COPY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// 单引号字符串安全嵌入 onclick 属性（不能用 HTML 转义后直接拼 JS 字符串）
+function jsArg(s) {
+  return JSON.stringify(String(s ?? '')).replace(/'/g, '\\u0027').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+}
+
+function toast(msg, type = 'info', ms = 4200) {
+  const box = $('toast-box');
+  while (box.children.length >= 3) box.removeChild(box.firstChild);
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  const color = type === 'ok' ? '#4ade80' : (type === 'err' ? '#f87171' : '#60a5fa');
+  el.innerHTML = `<span style="color:${color};font-weight:700;margin-top:1px;">${type === 'ok' ? '✓' : (type === 'err' ? '!' : 'i')}</span><div>${esc(msg)}</div>`;
+  el.onclick = () => el.remove();
+  box.appendChild(el);
+  setTimeout(() => { if (el.parentNode) { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); } }, ms);
+}
+
+class AuthError extends Error {}
+
+async function api(path, body = null) {
+  const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+  const opts = { method: body !== null ? 'POST' : 'GET', headers, credentials: 'same-origin' };
+  if (body !== null) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const resp = await fetch(path, opts);
+  let data = {};
+  try { data = await resp.json(); } catch (e) { data = { ok: false, message: '响应异常 HTTP ' + resp.status }; }
+  if (resp.status === 401) {
+    showLogin();
+    throw new AuthError('登录已过期，请重新登录');
+  }
+  return data;
+}
+
+// ---------------- 登录 / 退出 ----------------
+function showLogin() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  $('view-app').classList.add('hidden');
+  $('view-login').classList.remove('hidden');
+  closeVmModal();
+  closePwModal();
+  $('login-demo-hint').textContent = demoMode ? '演示模式默认密码：admin123' : '';
+  setTimeout(() => $('login-pw').focus(), 60);
+}
+
+function showApp() {
+  $('view-login').classList.add('hidden');
+  $('view-app').classList.remove('hidden');
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => loadStatus(false, false), 10000);
+}
+
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btn-login');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/login', { password: $('login-pw').value });
+    if (r.ok) {
+      $('login-pw').value = '';
+      settingsLoaded = false;
+      settingsDirty = false;
+      showApp();
+      switchPage('overview');
+      await loadStatus(true, false);
+    } else {
+      toast(r.message || '登录失败', 'err');
+    }
+  } catch (err) {
+    if (err instanceof AuthError) {
+      toast('登录失败，请重试', 'err');
+    } else {
+      toast('无法连接服务器，请检查网络', 'err');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function logout() {
+  try { await api('/api/logout', {}); } catch (e) {}
+  showLogin();
+}
+
+// ---------------- 页面切换 ----------------
+const PAGE_META = {
+  overview: ['运行概览', '监控公网 IPv6 前缀、/72 网段与 DDNS 同步状态'],
+  mappings: ['域名映射', '管理每台虚拟机对应的子域名与 IPv6 地址来源'],
+  settings: ['Cloudflare 设置', '配置 API 凭据、基础域名与自动同步策略'],
+};
+
+function switchPage(p) {
+  currentPage = p;
+  document.querySelectorAll('.nav-item[data-page]').forEach(b => {
+    b.classList.toggle('active', b.dataset.page === p);
+  });
+  for (const key of Object.keys(PAGE_META)) {
+    const el = $('page-' + key);
+    if (el) el.classList.toggle('hidden', key !== p);
+  }
+  $('top-title').textContent = PAGE_META[p][0];
+  $('top-desc').textContent = PAGE_META[p][1];
+  // 概览和映射需要更宽的表格空间，设置页适度收窄
+  $('content-container').classList.toggle('content-wide', p !== 'settings');
+  window.scrollTo(0, 0);
+}
+
+// ---------------- 状态拉取与渲染 ----------------
+async function loadStatus(force, notify) {
+  const icon = $('refresh-icon');
+  if (notify && icon) icon.classList.add('spin');
+  try {
+    const d = await api('/api/status' + (force ? '?refresh=1' : ''));
+    if (!d.ok) {
+      if (notify) toast(d.message || '读取状态失败', 'err');
+      return false;
+    }
+    lastData = d;
+    renderAll(d);
+    if (notify) toast('状态已刷新', 'ok', 1800);
+    return true;
+  } catch (e) {
+    if (!(e instanceof AuthError) && notify) {
+      toast('刷新失败：' + (e.message || '网络异常'), 'err');
+    }
+    return false;
+  } finally {
+    if (icon) icon.classList.remove('spin');
+  }
+}
+
+function renderAll(d) {
+  $('demo-banner').classList.toggle('hidden', !(d.demo && d.demo.enabled));
+  demoMode = !!(d.demo && d.demo.enabled);
+
+  // 如果用户在设置页正在编辑表单，则不覆盖表单字段，只更新侧边的 Zone 信息
+  if (!settingsLoaded) {
+    populateSettings(d.config);
+    settingsLoaded = true;
+  }
+  const zname = (d.zone && d.zone.zone_name) ? d.zone.zone_name : '';
+  $('side-zone-name').textContent = zname || '尚未识别';
+
+  // 前缀与概览卡片
+  const p64 = d.ipv6_prefix64 || (d.wan && d.wan.prefix64) || '-';
+  $('m-prefix').textContent = p64;
+  $('m-prefix').title = p64;
+  $('m-wanif').textContent = '出口网卡 ' + ((d.wan && d.wan.wan_if) || '-');
+  $('m-wanip').textContent = (d.wan && d.wan.wan_ip) || '未获取到';
+  $('m-wanip').title = (d.wan && d.wan.wan_ip) || '';
+
+  const list = d.mappings || [];
+  const enabledList = list.filter(m => m.enabled);
+  const okCount = enabledList.filter(m => m.sync_state === 'synced').length;
+  const errCount = enabledList.filter(m => m.sync_state === 'error' || m.sync_state === 'conflict').length;
+  $('nav-map-count').textContent = enabledList.length;
+  $('m-map-stats').textContent = `${okCount} / ${enabledList.length}`;
+  $('m-map-sub').textContent = enabledList.length
+    ? (errCount ? `${errCount} 条异常需关注` : (enabledList.length > okCount ? `${enabledList.length - okCount} 条待就绪` : '全部启用项已正常同步'))
+    : '尚未启用任何域名映射';
+
+  // 上次同步
+  const ls = d.last_sync;
+  if (ls) {
+    const dt = new Date(ls.time * 1000);
+    const diffMin = Math.floor((Date.now() - ls.time * 1000) / 60000);
+    const rel = diffMin < 1 ? '刚刚' : (diffMin < 60 ? `${diffMin} 分钟前` : `${Math.floor(diffMin / 60)} 小时前`);
+    $('m-sync-time').textContent = `${dt.toTimeString().slice(0, 8)}（${rel}）`;
+    $('m-sync-msg').textContent = ls.message || '';
+    $('m-sync-msg').title = ls.message || '';
+    $('m-sync-dot').className = 'dot ' + (ls.ok ? '' : 'red');
+    $('side-dot').className = 'dot ' + (ls.ok ? '' : 'amber');
+    $('side-health-text').textContent = ls.ok ? 'DDNS 状态正常' : '最近同步有异常';
+  } else {
+    $('m-sync-time').textContent = '尚未同步';
+    $('m-sync-msg').textContent = '请检查 Cloudflare 设置';
+    $('m-sync-dot').className = 'dot gray';
+  }
+
+  // 概览简表（最多 8 条）
+  const ovRows = list.slice(0, 8).map(m => `
+    <tr>
+      <td>
+        <div class="vm-cell-name">${esc(m.name)}</div>
+        <div class="vm-cell-meta">${m.kind === 'host' ? 'PVE 宿主机' : 'VMID ' + m.vmid}</div>
+      </td>
+      <td><span class="mono fqdn-text" style="font-size:11.5px;">${m.fqdn ? esc(m.fqdn) : '<span class="muted">-</span>'}</span>${m.ip ? `<span class="ov-col-ip-sub">${esc(m.ip)}</span>` : ''}</td>
+      <td class="mono ov-col-ip" style="font-size:11.5px;word-break:break-all;">${m.ip ? esc(m.ip) : '<span class="muted">' + esc(m.ip_source || '无 IPv6') + '</span>'}</td>
+      <td>${renderStatus(m.sync_state, m.sync_msg, m.cf_ip)}</td>
+    </tr>`).join('');
+  $('ov-tbody').innerHTML = ovRows || '<tr><td colspan="4" class="empty-cell">暂未找到符合条件的虚拟机</td></tr>';
+
+  // 网段列表
+  const segs = d.segments || [];
+  $('seg-count-lbl').textContent = segs.length ? `${segs.length} 个网段` : '';
+  if (segs.length) {
+    $('seg-list-bd').innerHTML = segs.map(s => `
+      <div class="seg-item">
+        <div class="seg-item-top">
+          <span class="seg-item-name">${esc(s.interface)}</span>
+          <span class="badge badge-blue">/72</span>
+        </div>
+        <div class="seg-item-net">${esc(s.network)}</div>
+        <div class="seg-item-sub">网关 ${esc(s.gateway)}</div>
+      </div>`).join('');
+  } else {
+    $('seg-list-bd').innerHTML = '<div class="muted" style="font-size:12.5px;">尚未读取到 /72 网段信息。请先在 config.py 配好并运行 ipv6sync。</div>';
+  }
+
+  renderMappingsPage();
+}
+
+// 用紧凑的状态文字 + 小圆点代替大片徽章，详情放 tooltip 里，避免撑高表格行
+function renderStatus(state, msg, cfIp) {
+  const map = {
+    synced: ['synced', 'status-text-green', '已同步'],
+    pending: ['', 'status-text-muted', '待同步'],
+    disabled: ['', 'status-text-muted', '已停用'],
+    no_ip: ['no_ip', 'status-text-amber', '无可用 IP'],
+    conflict: ['conflict', 'status-text-red', '同名冲突'],
+    error: ['error', 'status-text-red', '同步失败'],
+  };
+  const [dot, cls, label] = map[state] || ['', 'status-text-muted', state || '未知'];
+  const tip = (msg || '') + (cfIp ? ('\n当前 DNS 记录: ' + cfIp) : '');
+  return `<span class="status-tag" title="${esc(tip)}" style="cursor:default;"><span class="status-dot ${dot}"></span><span class="${cls}">${label}</span></span>`;
+}
+
+function renderMappingsPage() {
+  if (!lastData) return;
+  const q = ($('map-search').value || '').trim().toLowerCase();
+  const filter = $('map-filter').value;
+
+  const filtered = (lastData.mappings || []).filter(m => {
+    if (q) {
+      const hay = `${m.vmid} ${m.name} ${m.fqdn} ${m.ip}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (filter === 'synced' && m.sync_state !== 'synced') return false;
+    if (filter === 'disabled' && m.enabled) return false;
+    if (filter === 'abnormal' && !(m.enabled && (m.sync_state === 'error' || m.sync_state === 'conflict' || m.sync_state === 'no_ip'))) return false;
+    return true;
+  });
+
+  $('map-summary-text').textContent = `显示 ${filtered.length} / 共 ${(lastData.mappings || []).length} 台`;
+
+  if (!filtered.length) {
+    $('map-tbody').innerHTML = '<tr><td colspan="6" class="empty-cell">没有匹配的虚拟机</td></tr>';
+    return;
+  }
+
+  $('map-tbody').innerHTML = filtered.map(m => {
+    const isHost = m.kind === 'host';
+    const dotCls = m.status === 'running' ? '' : 'gray';
+    const modeLabel = isHost ? 'IPv6 自动跟随' : ({ auto: '自动检测', wan: '跟随 PVE 公网', manual: '手动指定' }[m.mode] || '自动检测');
+    const typeLabel = isHost ? 'HOST' : (m.kind === 'lxc' ? 'LXC' : 'QEMU');
+    const toggleHandler = isHost ? 'toggleSelfEnabled(this.checked)' : `toggleVmEnabled(${Number(m.vmid)}, this.checked)`;
+    const configHandler = isHost ? 'openSelfModal()' : `openVmModal(${Number(m.vmid)})`;
+    const metaLine = isHost ? 'PVE 宿主机 · 跟随 vmbr0 公网 IPv6' : `VMID ${m.vmid} · ${esc(modeLabel)}`;
+    const ipCell = m.ip
+      ? `<div class="mono" style="font-size:12px;">${esc(m.ip)}</div><div class="muted" style="font-size:11.5px;margin-top:2px;">来源：${esc(m.ip_source || modeLabel)}</div>`
+      : `<div class="muted" style="font-size:12px;">${esc(m.ip_source || '未检测到')}</div>`;
+    const showErr = m.sync_msg && (m.sync_state === 'error' || m.sync_state === 'conflict');
+    const errHtml = showErr ? `<div class="row-err" title="${esc(m.sync_msg)}">${esc(m.sync_msg)}</div>` : '';
+
+    return `
+      <tr>
+        <td>
+          <label class="switch">
+            <input type="checkbox" ${m.enabled ? 'checked' : ''} onchange="${toggleHandler}">
+            <span class="switch-slider"></span>
+          </label>
+        </td>
+        <td>
+          <div class="vm-cell-name" title="${esc(m.name)}">
+            <span class="dot ${dotCls}" title="${m.status === 'running' ? '运行中' : esc(m.status)}"></span>
+            <span>${esc(m.name)}</span>
+            <span class="tag-type" ${isHost ? 'style="background:#dbeafe;color:#1d4ed8;"' : ''}>${typeLabel}</span>
+          </div>
+          <div class="vm-cell-meta">${metaLine}</div>
+        </td>
+        <td>
+          <div class="copy-cell">
+            <span class="mono fqdn-text">${m.fqdn ? esc(m.fqdn) : '<span class="muted">待填写基础域名</span>'}</span>
+            ${m.fqdn ? `<button type="button" class="copy-btn" title="复制域名" onclick='copyText(${jsArg(m.fqdn)})'>${ICON_COPY}</button>` : ''}
+          </div>
+          ${m.note ? `<div class="muted" style="font-size:11px;margin-top:3px;">${esc(m.note)}</div>` : ''}
+        </td>
+        <td>${ipCell}</td>
+        <td>${renderStatus(m.sync_state, m.sync_msg, m.cf_ip)}${errHtml}</td>
+        <td style="text-align:right;">
+          <button class="btn btn-sm btn-secondary" onclick="${configHandler}">配置</button>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+// 兼容 HTTP（非安全上下文 navigator.clipboard 为空）的复制方法
+function copyText(txt) {
+  const done = () => toast('已复制: ' + txt, 'ok', 2000);
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+  } else {
+    fallbackCopy(txt, done);
+  }
+}
+function fallbackCopy(txt, done) {
+  const ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    if (document.execCommand('copy')) done();
+    else toast('复制失败，请手动选中复制', 'err');
+  } catch (e) {
+    toast('复制失败，请手动选中复制', 'err');
+  }
+  document.body.removeChild(ta);
+}
+
+// ---------------- 单台 VM 操作 ----------------
+async function toggleVmEnabled(vmid, enabled) {
+  try {
+    const r = await api('/api/vm-override', { vmid, enabled });
+    toast(r.message, r.ok ? 'ok' : 'err', 2500);
+    await loadStatus(false, false);
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast(e.message || '保存失败', 'err');
+  }
+}
+
+function getSelfMapping() {
+  return ((lastData || {}).mappings || []).find(x => x.kind === 'host' && x.key === '__self__');
+}
+
+function openSelfModal() {
+  const m = getSelfMapping();
+  if (!m) { toast('尚未获取到 PVE 本机映射', 'err'); return; }
+  const c = lastData.config || {};
+  $('h-enabled').checked = !!m.enabled;
+  $('h-sub').value = (c.self_sub || m.sub_raw || 'pve');
+  $('h-bind-root').checked = !!c.self_bind_root;
+  $('h-wan-ip').textContent = m.ip || '未检测到';
+  $('h-wan-source').textContent = (m.ip_source || 'PVE 公网 IPv6') + ' · 自动跟随前缀变化';
+  updateSelfPreview();
+  $('host-modal').classList.remove('hidden');
+}
+function closeSelfModal() { $('host-modal').classList.add('hidden'); }
+
+function updateSelfPreview() {
+  const c = (lastData && lastData.config) || {};
+  const baseHost = c.base_host || 'host.464688.xyz';
+  const sub = ($('h-sub').value || '').trim().toLowerCase().replace(/\.$/, '') || 'pve';
+  $('h-preview-fqdn').textContent = `${sub}.${baseHost}`;
+  $('h-sub-suffix').textContent = '.' + baseHost;
+  $('h-root-name').textContent = baseHost;
+}
+
+async function toggleSelfEnabled(enabled) {
+  try {
+    const r = await api('/api/self-settings', { enabled });
+    toast(r.message, r.ok ? 'ok' : 'err', 2500);
+    await loadStatus(false, false);
+  } catch (e) { if (!(e instanceof AuthError)) toast(e.message || '保存失败', 'err'); }
+}
+
+$('host-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await api('/api/self-settings', {
+    enabled: $('h-enabled').checked,
+    sub: $('h-sub').value.trim() || 'pve',
+    bind_root: $('h-bind-root').checked,
+  });
+  toast(r.message, r.ok ? 'ok' : 'err');
+  if (r.ok) { closeSelfModal(); setTimeout(() => loadStatus(true, false), 500); }
+});
+
+function openVmModal(vmid) {
+  if (!lastData) return;
+  const m = (lastData.mappings || []).find(x => x.vmid === Number(vmid));
+  if (!m) return;
+  modalVmCache = m;
+  const baseHost = (lastData.config && lastData.config.base_host) || 'host.464688.xyz';
+
+  $('m-vmid').value = m.vmid;
+  $('vm-modal-title').textContent = m.name;
+  $('vm-modal-sub').textContent = `${m.kind === 'lxc' ? 'LXC 容器' : 'QEMU 虚拟机'} · VMID ${m.vmid} · ${m.status === 'running' ? '运行中' : m.status}`;
+  $('m-enabled').checked = m.enabled;
+  $('m-sub').value = m.sub_raw || '';
+  $('m-sub').placeholder = m.prefix || m.name || 'debian';
+  $('m-sub-suffix').textContent = '.' + baseHost;
+  $('m-sub-suffix').title = '.' + baseHost;
+  setModalMode(m.mode || 'auto', false);
+  $('m-manual-ip').value = m.manual_ip || '';
+  $('m-ip-err').textContent = '';
+  $('m-info-box').innerHTML = `
+    <div>自动检测结果：<b class="mono">${m.ip && m.mode === 'auto' ? esc(m.ip) : (m.ip ? esc(m.ip) : '暂未获取到')}</b>（${esc(m.ip_source || '-')}）</div>
+    <div style="margin-top:4px;">上次生效域名：<b class="mono" style="font-size:11.5px;">${m.fqdn ? esc(m.fqdn) : '-'}</b></div>
+  `;
+  $('vm-modal').classList.remove('hidden');
+  updateModalPreview();
+}
+
+function closeVmModal() { $('vm-modal').classList.add('hidden'); }
+
+function setModalMode(mode, updatePreview = true) {
+  modalMode = mode;
+  document.querySelectorAll('#vm-modal .seg-btn[data-mode]').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+  $('m-manual-wrap').classList.toggle('hidden', mode !== 'manual');
+  if (updatePreview) updateModalPreview();
+}
+
+function isValidIPv6Basic(s) {
+  return /^[0-9a-f:]+$/i.test(s) && s.includes(':') && (s.match(/:/g) || []).length >= 2;
+}
+
+function updateModalPreview() {
+  if (!modalVmCache) return;
+  const m = modalVmCache;
+  const baseHost = (lastData && lastData.config && lastData.config.base_host) || '';
+  let sub = ($('m-sub').value || '').trim().toLowerCase().replace(/\.$/, '');
+  if (baseHost && sub.endsWith('.' + baseHost)) sub = sub.slice(0, -(baseHost.length + 1));
+
+  const ph = $('m-sub').placeholder || 'debian';
+  const prefix = sub || ph;
+  const fqdn = baseHost ? `${prefix}.${baseHost}` : '(请先填写基础域名)';
+  $('m-sub-suffix').textContent = baseHost ? '.' + baseHost : '';
+
+  let previewIp = '';
+  if (modalMode === 'manual') {
+    const mip = ($('m-manual-ip').value || '').trim();
+    previewIp = mip || '（未填写 IP）';
+    $('m-ip-err').textContent = mip && !isValidIPv6Basic(mip) ? '格式不像合法的 IPv6 地址' : '';
+  } else if (modalMode === 'wan') {
+    previewIp = (lastData && lastData.wan && lastData.wan.wan_ip) || '（PVE 公网 IPv6）';
+  } else {
+    previewIp = m.ip || '（自动检测当前 IPv6）';
+  }
+  $('m-info-box').innerHTML = `
+    <div>保存后生效域名：<b class="mono" style="font-size:11.5px;">${esc(fqdn)}</b></div>
+    <div style="margin-top:4px;">预计解析地址：<b class="mono" style="font-size:11.5px;">${esc(previewIp)}</b></div>
+  `;
+}
+
+$('vm-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (modalMode === 'manual') {
+    const mip = ($('m-manual-ip').value || '').trim();
+    if (!mip || !isValidIPv6Basic(mip)) {
+      $('m-ip-err').textContent = '请填写有效的公网 IPv6 地址后再保存';
+      return;
+    }
+  }
+  const vmid = parseInt($('m-vmid').value, 10);
+  const body = {
+    vmid,
+    enabled: $('m-enabled').checked,
+    sub: $('m-sub').value.trim(),
+    mode: modalMode,
+    ip: $('m-manual-ip').value.trim(),
+  };
+  const btn = $('btn-save-vm');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/vm-override', body);
+    toast(r.message, r.ok ? 'ok' : 'err');
+    if (r.ok) {
+      closeVmModal();
+      setTimeout(() => loadStatus(true, false), 500);
+    }
+  } catch (err) {
+    if (!(err instanceof AuthError)) toast('保存失败，请重试', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------------- Cloudflare 设置 ----------------
+function setAuthTab(t) {
+  authTab = t;
+  $('tab-token').classList.toggle('active', t === 'token');
+  $('tab-global').classList.toggle('active', t === 'global_key');
+  $('field-token').classList.toggle('hidden', t !== 'token');
+  $('gkey-wrap').classList.toggle('hidden', t !== 'global_key');
+  settingsDirty = true;
+}
+
+// 监听设置表单任何修改，标记 dirty，自动轮询不覆盖输入
+for (const id of ['cfg-token','cfg-email','cfg-gkey','cfg-base-host','cfg-zone-name','cfg-ttl','cfg-interval',
+                  'cfg-proxied','cfg-include-lxc','cfg-include-stopped','cfg-cleanup','cfg-overwrite']) {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = $(id);
+    if (el) {
+      el.addEventListener('input', () => { settingsDirty = true; });
+      el.addEventListener('change', () => { settingsDirty = true; });
+    }
+  });
+}
+
+function populateSettings(cfg) {
+  setAuthTab(cfg.auth_type || 'token');
+  settingsDirty = false;
+  $('cfg-base-host').value = cfg.base_host || '';
+  $('cfg-zone-name').value = cfg.zone_name || '';
+  $('cfg-email').value = cfg.email || '';
+  $('cfg-ttl').value = cfg.ttl || 60;
+  $('cfg-interval').value = cfg.interval || 60;
+  $('cfg-proxied').checked = !!cfg.proxied;
+  $('cfg-include-lxc').checked = !!cfg.include_lxc;
+  $('cfg-include-stopped').checked = !!cfg.include_stopped;
+  $('cfg-cleanup').checked = !!cfg.cleanup;
+  $('cfg-overwrite').checked = !!cfg.overwrite_unmanaged;
+
+  $('token-hint').textContent = cfg.token_set
+    ? `已保存 Token（${cfg.token_hint || '****'}），输入新 Token 可替换，留空则保持不变。`
+    : '尚未保存 Token。所需权限：Zone → DNS → Edit（区域资源限定为你的域名）。';
+  $('auth-saved-badge').classList.toggle('hidden', !cfg.token_set);
+  updatePreviewHost();
+}
+
+function updatePreviewHost() {
+  const bh = ($('cfg-base-host').value || '').trim() || 'host.464688.xyz';
+  $('host-preview-hint').innerHTML = `例如虚拟机 debian 将解析到 <b class="mono">debian.${esc(bh)}</b>`;
+  const sideEx = $('side-example-fqdn');
+  if (sideEx) sideEx.textContent = `debian.${bh}`;
+  const sideProxy = $('side-proxy-mode');
+  if (sideProxy) sideProxy.textContent = $('cfg-proxied').checked ? 'CDN 代理（橙色云）' : 'DNS 直连（灰色云）';
+}
+$('cfg-proxied').addEventListener('change', updatePreviewHost);
+
+function collectSettings() {
+  return {
+    auth_type: authTab,
+    api_token: $('cfg-token').value.trim(),
+    email: $('cfg-email').value.trim(),
+    global_key: $('cfg-gkey').value.trim(),
+    base_host: $('cfg-base-host').value.trim(),
+    zone_name: $('cfg-zone-name').value.trim(),
+    ttl: parseInt($('cfg-ttl').value || '60', 10),
+    interval: parseInt($('cfg-interval').value || '60', 10),
+    proxied: $('cfg-proxied').checked,
+    include_lxc: $('cfg-include-lxc').checked,
+    include_stopped: $('cfg-include-stopped').checked,
+    cleanup: $('cfg-cleanup').checked,
+    overwrite_unmanaged: $('cfg-overwrite').checked,
+  };
+}
+
+async function saveSettings(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api('/api/settings', collectSettings());
+    toast(r.message, r.ok ? 'ok' : 'err');
+    if (r.ok) {
+      $('cfg-token').value = '';
+      $('cfg-gkey').value = '';
+      settingsDirty = false;
+      settingsLoaded = false;
+      setTimeout(() => loadStatus(true, false), 1600);
+    }
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast('保存失败，请重试', 'err');
+  } finally { btn.disabled = false; }
+}
+
+async function testCF(btn) {
+  btn.disabled = true;
+  toast('正在连接 Cloudflare API...', 'info', 3500);
+  try {
+    const r = await api('/api/test-cloudflare', collectSettings());
+    toast(r.message, r.ok ? 'ok' : 'err', r.ok ? 7000 : 10000);
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast('测试请求失败', 'err');
+  } finally { btn.disabled = false; }
+}
+
+// ---------------- 全局操作 ----------------
+async function syncNow(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api('/api/sync', {});
+    toast(r.message || '同步完成', r.ok ? 'ok' : 'err', 6000);
+    await loadStatus(true, false);
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast('同步请求失败', 'err');
+  } finally { btn.disabled = false; }
+}
+
+async function runIPv6Sync(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api('/api/ipv6-run', {});
+    toast(r.message || '执行完成', r.ok ? 'ok' : 'err', 7000);
+    await loadStatus(true, false);
+  } catch (e) {
+    if (!(e instanceof AuthError)) toast('执行失败', 'err');
+  } finally { btn.disabled = false; }
+}
+
+async function demoChangePrefix(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api('/api/demo-change-prefix', {});
+    toast('已模拟前缀切换并触发 DDNS：' + (r.message || ''), r.ok ? 'ok' : 'err', 7000);
+    await loadStatus(true, false);
+  } finally { btn.disabled = false; }
+}
+
+// ---------------- 修改密码 ----------------
+function openPwModal() { $('pw-modal').classList.remove('hidden'); }
+function closePwModal() { $('pw-modal').classList.add('hidden'); $('pw-form').reset(); }
+
+$('pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('/api/password', { old_password: $('pw-old').value, new_password: $('pw-new').value });
+    toast(r.message, r.ok ? 'ok' : 'err', r.ok ? 6500 : 4500);
+    if (r.ok) {
+      closePwModal();
+      showLogin();
+    }
+  } catch (err) {
+    if (!(err instanceof AuthError)) toast('修改失败', 'err');
+  }
+});
+
+// 支持 ESC 关闭弹窗
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeVmModal(); closeSelfModal(); closePwModal(); }
+});
+
+// 首次加载：先查询会话状态（不会触发 401 报错），已登录才显示主界面
+(async () => {
+  try {
+    const s = await fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json());
+    demoMode = !!(s && s.demo);
+    if (s && s.authenticated) {
+      settingsLoaded = false;
+      showApp();
+      switchPage('overview');
+      await loadStatus(true, false);
+    } else {
+      showLogin();
+    }
+  } catch (e) {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>
