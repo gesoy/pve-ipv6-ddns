@@ -10,7 +10,7 @@
 | `src/ipv6sync/doctor.py` | 只读环境体检 |
 | `src/ipv6sync/panel.py` | DDNS 管理 + QR/HTTP 面板：Cloudflare 客户端、PVE/LXC 信息发现、Web API、后台同步循环 |
 | `src/ipv6sync/web/index.html` | 单页 Web UI（纯 HTML/CSS/JS，零 CDN 依赖） |
-| `src/ipv6sync/config.py` | 见上 |
+| `src/ipv6sync/diagnostics.py` | 归并前缀观测，解析并比较系统 IPv6 查询结果 |
 | `packaging/` | systemd 服务模板、cron.d、logrotate 模板 |
 | `install.sh` / `uninstall.sh` | 一键部署/卸载 |
 
@@ -44,3 +44,16 @@
 - 安全删除：只删 `comment == pve-ipv6sync-panel` 或 `managed_ids` 中记录；临时无 IP 的 VM 记录受保护不清
 - 写入 Cloudflare：`GET /zones?name=` 自动定位 Zone → `GET dns_records?type=AAAA` → 按需 POST/PUT/DELETE
 - 重试：429 按 Retry-After 等一次；所有错误进 `last_sync.message` 和 `results`
+
+## 面板运维
+
+- 状态接口在登录后返回每条映射的 `segment` 和最近 48 次同步摘要 `history`。旧版状态文件无需迁移。历史不保存完整报错，当前错误可查看 `last_sync`。
+- 同一面板进程内的探测使用互斥锁。缓存按 LXC、停机项和覆盖配置隔离。CLI 同步进程不共享缓存。
+- PVE 清单 JSON 解析异常或备用命令失败时暂停本轮同步，保留原有 DNS 记录。检查 `pvesh get /cluster/resources --type vm --output-format json`、`qm list` 和 `pct list` 后手动刷新。
+- 升级前备份安装目录的 `ipv6sync/` 包。回滚时一并恢复原文件，执行 `systemctl restart ipv6sync-panel`，检查 `systemctl is-active ipv6sync-panel` 并重新登录。面板启动后会按已有配置自动同步。代码回滚不会撤销 DNS 变更。
+
+## 解析检查与历史记录
+
+设备详情使用现有面板会话，按映射键在服务端查找当前启用的域名。查询只在点击按钮后发起，使用 PVE 自带的 `getent ahostsv6`，超时 6 秒，同一进程最多两个并发请求。过滤 IPv4 映射地址，代理模式跳过源地址比对。演示模式不访问外部 DNS。
+
+前缀观测写入 DDNS 状态文件的 `prefix_history`，仅在同步取得有效 WAN /64 时追加变化。历史最近 32 段与最近 48 条同步摘要均为可选字段，旧状态无需迁移。

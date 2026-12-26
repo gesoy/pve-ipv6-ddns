@@ -221,7 +221,7 @@
   .metric-val { font-family: var(--mono); font-size: 18px; font-weight: 600; color: var(--text); letter-spacing: -0.02em; word-break: break-word; line-height: 1.35; }
   .metric-sub { font-size: 12px; color: var(--muted); margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .overview-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .overview-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
   .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
 
   /* ================= 徽章 ================= */
@@ -288,13 +288,6 @@
     border-radius: var(--radius); padding: 10px 16px; margin-bottom: 20px; font-size: 12.5px;
   }
 
-  .seg-item { padding: 12px 0; border-bottom: 1px solid var(--border-light); }
-  .seg-item:first-child { padding-top: 0; }
-  .seg-item:last-child { border-bottom: none; padding-bottom: 0; }
-  .seg-item-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-  .seg-item-name { font-weight: 600; font-size: 12.5px; }
-  .seg-item-net { font-family: var(--mono); font-size: 12px; color: var(--text-2); word-break: break-all; }
-  .seg-item-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; word-break: break-all; }
 
   .kv-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border-light); font-size: 12.5px; }
   .kv-row:last-child { border-bottom: none; }
@@ -378,7 +371,137 @@
     .status-tag { white-space: nowrap; }
     #toast-box { left: 74px; right: 12px; bottom: 14px; max-width: none; }
   }
+  /* Console palette and layout */
+  :root {
+    --bg:#f2f6f8; --sidebar-bg:#102734; --primary:#08786e; --primary-hover:#075e58;
+    --primary-soft:#ebfaf6; --primary-border:#a1dfd5; --radius:14px; --muted:#526878;
+    --shadow-sm:0 2px 5px #19374a06,0 6px 20px #19374a04;
+  }
+  .sidebar { background:linear-gradient(165deg,#102b38,#102130 75%); }
+  .brand-icon,.login-logo { background:#0b776e; color:#cefff4; }
+  .brand-sub,.nav-label { color:#93b0ba; }
+  .nav-item.active { background:#16454c; box-shadow:inset 3px 0 #55e2c0; }
+  .nav-item.active svg { color:#6ae6cb; }
+  .login-wrap {
+    background:radial-gradient(ellipse at 15% 5%,#23676077,transparent 55%),
+      radial-gradient(#ffffff1a 1px,transparent 1px) 0 0/24px 24px,#102734;
+  }
+  .login-card { border-radius:20px; box-shadow:0 25px 80px #03101855; }
+  .login-card h1 { font-size:26px; }
+  .metric { display:flex; flex-direction:column; position:relative; }
+  .metric:first-child {
+    background:linear-gradient(120deg,#123844,#116359); border-color:transparent;
+    --text:white; --muted:#c9edea;
+  }
+  .metric:first-child svg { color:#80e2cc; }
+  .metric-val { margin:auto 0; overflow-wrap:anywhere; }
+  .progress { height:4px; background:#e6f0ef; border-radius:4px; overflow:hidden; margin-top:10px; }
+  #progress-fill { background:#0ca489; height:100%; transition:width .25s; }
+  .quick { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 14px; }
+  .quick button { background:white; border:1px solid var(--border); color:var(--text-2);
+    padding:7px 12px; border-radius:20px; cursor:pointer; font:inherit; font-size:12px; }
+  .quick button:hover { border-color:var(--primary); color:var(--primary); }
+  #freshness { margin-left:auto; font-size:12px; color:var(--muted); }
+  .quick .warn,#freshness.warn { color:#ac411a; border-color:#ffd1ae; background:#fff5ea; }
+  .network { margin-top:5px; font:11.5px/1.6 var(--mono); overflow-wrap:anywhere; color:var(--muted); }
+  .network b { display:inline-block; background:#ddf6f0; color:#096658; border-radius:5px; padding:1px 6px; }
+  .history { margin-top:20px; }
+  #timeline { display:flex; gap:4px; padding:4px; overflow:auto; }
+  #timeline button { flex:1 0 12px; max-width:32px; height:26px; background:#29af96;
+    border:0; border-radius:4px; cursor:pointer; }
+  #timeline .failure { background:#e46248; }
+  #timeline .selected,:focus-visible { outline:2px solid #116b75; outline-offset:2px; }
+  #event-detail { margin-top:10px; color:var(--text-2); font-size:13px; line-height:2; }
+  .card-hd { flex-wrap:wrap; gap:10px; }
+  @media(max-width:860px) {
+    .sidebar .sidebar-footer { display:block; padding:6px; }
+    .sidebar-footer .health-pill { display:none; }
+    .sidebar-foot-btns { display:flex; flex-direction:column; }
+    .sidebar-foot-btns button { font-size:11px; padding:8px 0; }
+    .sidebar { overflow:auto; height:100dvh; }
+  }
+  @media(max-width:650px) {
+    .app { flex-direction:column; }
+    .app .sidebar { position:sticky; height:auto; width:100%; flex:0 0 auto; flex-direction:row; align-items:center; }
+    .sidebar .brand,.sidebar .nav-item svg { display:none; }
+    .sidebar .nav { display:flex; padding:6px 2px; }
+    .sidebar .nav-item .nav-text { display:block; white-space:nowrap; font-size:12px; }
+    .sidebar .nav-item { width:auto; flex:1; padding:10px 6px; margin:0; }
+    .sidebar .nav-item.active { box-shadow:inset 0 -2px #55e2c0; }
+    .sidebar .sidebar-footer { border:none; }
+    .sidebar-foot-btns { margin:0; gap:0; }
+    .sidebar-foot-btns button { padding:3px; }
+    .app .main { width:100%; margin:0; }
+    .topbar { position:static; flex-wrap:wrap; }
+    .metric-sub { white-space:normal; overflow-wrap:anywhere; }
+    .metric-top svg { display:none; }
+    .quick { gap:6px; }
+    #freshness { margin:0; width:100%; }
+    #page-overview table,#page-mappings table { min-width:0; }
+    #page-overview thead,#page-mappings thead { display:none; }
+    #ov-tbody tr,#map-tbody tr { display:grid; grid-template-columns:1fr auto; padding:12px 14px; align-items:center; border-bottom:1px solid var(--border); }
+    #ov-tbody td,#map-tbody td { padding:4px 0; border:0; min-width:0; overflow-wrap:anywhere; white-space:normal; }
+    #ov-tbody td:nth-child(2),#map-tbody td:nth-child(3),#map-tbody td:nth-child(4) { grid-column:1/-1; }
+    #ov-tbody td:last-child,#map-tbody td:first-child { grid-area:1/2; }
+    #map-tbody td:nth-child(2) { grid-area:1/1; }
+    .copy-btn { opacity:1; }
+    .fqdn-text,.vm-cell-name { white-space:normal; max-width:100%; }
+  }
+  html.dark {
+    color-scheme:dark; --bg:#0c171f; --surface:#152530; --surface-sub:#11202a;
+    --border:#2a414f; --border-light:#253946; --text:#eff7fa; --text-2:#cee1e9;
+    --muted:#a2bac7; --muted-2:#92aabb; --primary:#52d5bd; --primary-hover:#76ead3;
+    --primary-soft:#153c3c; --primary-border:#2d615e; --red:#ffa59a; --green:#63dfac;
+    --amber:#ffd185; --amber-soft:#3d3021; --amber-border:#69522e; --red-soft:#40262c;
+    --red-border:#743943; --green-soft:#193c36; --green-border:#336858;
+  }
+  .dark .btn-primary { color:#082723; }
+  .dark :is(.quick button,.seg-btn.active) { background:var(--surface); }
+  .dark :is(.preview-box,.seg-control,.modal-close:hover,.tag-type,.badge-gray),
+  .dark tbody tr:hover td { background:#203743; color:var(--text-2); border-color:var(--border); }
+  .dark .status-text-green { color:var(--green); }
+  .dark .status-text-red { color:var(--red); }
+  .dark .status-text-amber,.dark #issues.warn { color:var(--amber); }
+  .dark .status-text-muted { color:var(--muted); }
+  .dark .network b { background:#18443f; color:#7ee5ce; }
+  .dark .progress { background:#314c54; }
+  .dark .banner { color:var(--text); }
+  .dark .nav-item.active .nav-count { color:#102734; }
+  .theme { width:auto; font-size:12px; padding:7px; }
+  .inspect { font:inherit; font-weight:600; color:var(--primary); border:0; cursor:pointer; padding:0;
+    background:transparent; text-align:left; overflow-wrap:anywhere; }
+  .inspect:hover { text-decoration:underline; }
+  #prefix-open { color:#adf4e3; font-size:12px; margin-top:7px; }
+  #timeline .attention { background:#db982e; }
+  #prefix-alert { padding:12px 16px; background:var(--amber-soft); border:1px solid var(--amber-border);
+    color:var(--text); border-radius:10px; margin-bottom:16px; overflow-wrap:anywhere; }
+  #inspector { position:fixed; margin:0 0 0 auto; width:min(460px,100vw); height:100dvh; max-height:100dvh;
+    max-width:100vw; background:var(--surface); color:var(--text); border:0; padding:0; box-shadow:var(--shadow-md); }
+  #inspector::backdrop { background:#06131d73; }
+  #inspector .modal-hd { background:var(--surface); position:sticky; top:0; }
+  #inspector dl { margin:12px 0 24px; }
+  #inspector dt { font-size:12px; color:var(--muted); margin-top:14px; }
+  #inspector dd { margin:4px 0 0; font-size:13px; overflow-wrap:anywhere; padding-bottom:10px; border-bottom:1px solid var(--border-light); }
+  #lookup-result { margin-top:14px; white-space:pre-line; overflow-wrap:anywhere; line-height:1.8; }
+  #inspector .route { background:var(--primary-soft); border-radius:10px; padding:14px; overflow-wrap:anywhere; }
+  body:has(#inspector[open]) { overflow:hidden; }
+  @media(max-width:550px) {
+    .topbar-actions { gap:6px; flex-wrap:wrap; flex-shrink:1; }
+    #btn-global-sync { padding:8px; font-size:12px; }
+    #btn-global-sync svg { display:none; }
+  }
 </style>
+<script>
+  const preferredDark = matchMedia('(prefers-color-scheme: dark)');
+  let theme = 'auto';
+  try { theme = localStorage.getItem('ipv6sync-theme') || 'auto'; } catch {}
+  function applyTheme(value) {
+    theme = value;
+    document.documentElement.classList.toggle('dark', value === 'dark' || (value === 'auto' && preferredDark.matches));
+  }
+  applyTheme(theme);
+  preferredDark.addEventListener('change', () => applyTheme(theme));
+</script>
 </head>
 <body>
 
@@ -388,14 +511,14 @@
     <div class="login-logo">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></svg>
     </div>
-    <h1>登录管理面板</h1>
-    <div class="sub">PVE IPv6 子网划分与 Cloudflare 自动 DDNS</div>
+    <h1>IPv6Sync</h1>
+    <div class="sub">Proxmox VE · IPv6 与 Cloudflare DDNS 管理</div>
     <form id="login-form">
       <div class="field">
         <label>访问密码</label>
         <input type="password" id="login-pw" placeholder="请输入面板密码" autocomplete="current-password" required>
       </div>
-      <button type="submit" id="btn-login" class="btn btn-primary btn-block" style="margin-top:16px;padding:10px;">登 录</button>
+      <button type="submit" id="btn-login" class="btn btn-primary btn-block" style="margin-top:16px;padding:10px;">登录控制台</button>
     </form>
     <div class="login-foot" id="login-demo-hint"></div>
   </div>
@@ -452,6 +575,9 @@
         <div class="page-desc" id="top-desc">监控公网 IPv6 前缀、/72 网段与 DDNS 同步状态</div>
       </div>
       <div class="topbar-actions">
+        <select id="theme" aria-label="外观主题" class="theme">
+          <option value="auto">系统</option><option value="light">浅色</option><option value="dark">深色</option>
+        </select>
         <button class="btn btn-secondary btn-icon" id="btn-refresh" title="刷新状态" onclick="loadStatus(true, true)">
           <svg id="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
@@ -479,6 +605,7 @@
             </div>
             <div class="metric-val" id="m-prefix" style="font-size:15px;">-</div>
             <div class="metric-sub" id="m-wanif">出口网卡 -</div>
+            <button id="prefix-open" class="inspect" onclick="openPrefixes()">前缀历史 →</button>
           </div>
           <div class="metric">
             <div class="metric-top">
@@ -495,6 +622,7 @@
             </div>
             <div class="metric-val" id="m-map-stats">-</div>
             <div class="metric-sub" id="m-map-sub">-</div>
+            <div class="progress"><div id="progress-fill" style="width:0"></div></div>
           </div>
           <div class="metric">
             <div class="metric-top">
@@ -506,36 +634,42 @@
           </div>
         </div>
 
+        <div id="prefix-alert" class="hidden" role="status"></div>
+        <div class="quick">
+          <button onclick="filterMappings('abnormal')" id="issues">异常 / 无地址 —</button>
+          <button onclick="filterMappings('pending')" id="pending-count">待同步 —</button>
+          <span id="freshness" role="status">正在读取状态…</span>
+        </div>
         <div class="overview-grid">
           <div class="card" style="margin-bottom:0;">
             <div class="card-hd">
               <div>
                 <h3 class="card-title">域名同步状态</h3>
-                <div class="card-sub">悬停查看详情，点击“域名映射”修改单台规则</div>
+                <div class="card-sub">点击设备名称查看网络详情与解析结果</div>
               </div>
-              <button class="btn btn-sm btn-secondary" onclick="switchPage('mappings')">管理全部映射 →</button>
+              <div class="toolbar-right">
+                <button class="btn btn-sm btn-secondary" id="btn-ov-ipsync" onclick="runIPv6Sync(this)">同步 /72 网段</button>
+                <button class="btn btn-sm btn-secondary" onclick="switchPage('mappings')">管理映射 →</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>虚拟机</th><th>映射域名</th><th class="ov-col-ip">当前 IPv6</th><th>状态</th></tr>
+                  <tr><th>虚拟机</th><th>映射域名</th><th class="ov-col-ip">IPv6 地址 / 托管网段</th><th>状态</th></tr>
                 </thead>
                 <tbody id="ov-tbody"></tbody>
               </table>
             </div>
           </div>
 
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-hd">
-              <h3 class="card-title">托管的 /72 网段</h3>
-              <span class="muted" style="font-size:12px;" id="seg-count-lbl"></span>
+        </div>
+        <div class="card history">
+          <div class="card-hd">
+            <div><h3 class="card-title">同步历史</h3><div class="card-sub" id="history-summary"></div></div>
             </div>
-            <div class="card-bd" id="seg-list-bd">
-              <div class="muted" style="font-size:12.5px;">尚未读取到 /72 网段信息。请先在 config.py 配好并运行 ipv6sync。</div>
-            </div>
-            <div style="padding:12px 20px;border-top:1px solid var(--border);">
-              <button class="btn btn-sm btn-secondary btn-block" id="btn-ov-ipsync" onclick="runIPv6Sync(this)">立即检查并同步 /72 网段</button>
-            </div>
+          <div class="card-bd">
+            <div id="timeline" aria-label="同步历史，最新在右侧"></div>
+            <div id="event-detail" aria-live="polite"></div>
           </div>
         </div>
       </section>
@@ -547,12 +681,12 @@
             <div class="toolbar-left">
               <div class="search-box">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                <input type="text" id="map-search" placeholder="搜索名称、VMID 或域名..." oninput="renderMappingsPage()">
+                <input type="text" id="map-search" placeholder="搜索名称、域名、IP 或网桥" oninput="renderMappingsPage()">
               </div>
               <select id="map-filter" style="width:130px;padding:6px 10px;font-size:12.5px;" onchange="renderMappingsPage()">
                 <option value="all">全部状态</option>
                 <option value="synced">已同步</option>
-                <option value="abnormal">异常 / 冲突</option>
+                <option value="abnormal">异常 / 无地址</option><option value="pending">待同步</option>
                 <option value="disabled">已停用</option>
               </select>
             </div>
@@ -632,19 +766,14 @@
                 </div>
                 <div class="field-row field">
                   <div>
-                    <label>Zone 名称（可选）</label>
-                    <input type="text" id="cfg-zone-name" placeholder="自动识别，如 464688.xyz">
-                    <div class="hint">多级子域识别失败时手动填写顶级区域名</div>
-                  </div>
-                  <div>
                     <label>记录 TTL（秒）</label>
                     <input type="number" id="cfg-ttl" min="60" max="86400" value="60">
                     <div class="hint">仅 DNS 直连模式生效，代理模式下强制为 Auto</div>
                   </div>
-                </div>
-                <div class="field">
-                  <label>自动同步间隔（秒）</label>
-                  <input type="number" id="cfg-interval" min="15" max="86400" value="60">
+                  <div>
+                    <label>自动同步间隔（秒）</label>
+                    <input type="number" id="cfg-interval" min="15" max="86400" value="60">
+                  </div>
                 </div>
               </div>
             </div>
@@ -718,6 +847,13 @@
 </div>
 
 <!-- ================= 单台虚拟机配置弹窗 ================= -->
+<dialog id="inspector" aria-labelledby="inspect-title">
+  <div class="modal-hd"><h3 id="inspect-title"></h3>
+    <button class="btn btn-sm btn-secondary" onclick="$('inspector').close()">关闭</button>
+  </div>
+  <div class="modal-bd" id="inspect-body"></div>
+</dialog>
+
 <div id="vm-modal" class="modal-mask hidden" onclick="if(event.target===this)closeVmModal()">
   <form class="modal" id="vm-form">
     <div class="modal-hd">
@@ -903,11 +1039,23 @@ async function api(path, body = null) {
 }
 
 // ---------------- 登录 / 退出 ----------------
+$('theme').value = theme;
+$('theme').onchange = event => {
+  applyTheme(event.target.value);
+  try { localStorage.setItem('ipv6sync-theme', theme); } catch {}
+};
+
 function showLogin() {
+  $('inspector').close();
+  $('inspect-body').replaceChildren();
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   $('view-app').classList.add('hidden');
   $('view-login').classList.remove('hidden');
+  readingId++;
+  lastData = null;
+  settingsLoaded = false;
   closeVmModal();
+  closeSelfModal();
   closePwModal();
   $('login-demo-hint').textContent = demoMode ? '演示模式默认密码：admin123' : '';
   setTimeout(() => $('login-pw').focus(), 60);
@@ -917,7 +1065,7 @@ function showApp() {
   $('view-login').classList.add('hidden');
   $('view-app').classList.remove('hidden');
   if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(() => loadStatus(false, false), 10000);
+  pollTimer = setInterval(() => { if (!document.hidden && !reading) loadStatus(false, false); }, 10000);
 }
 
 $('login-form').addEventListener('submit', async (e) => {
@@ -932,7 +1080,7 @@ $('login-form').addEventListener('submit', async (e) => {
       settingsDirty = false;
       showApp();
       switchPage('overview');
-      await loadStatus(true, false);
+      await loadStatus(false, false, true);
     } else {
       toast(r.message || '登录失败', 'err');
     }
@@ -976,17 +1124,30 @@ function switchPage(p) {
 }
 
 // ---------------- 状态拉取与渲染 ----------------
-async function loadStatus(force, notify) {
+let reading = 0, readingId = 0;
+async function loadStatus(force, notify, preview = false) {
+  const request = ++readingId;
+  reading++;
+  const stamp = $('freshness');
+  let updated = false;
   const icon = $('refresh-icon');
   if (notify && icon) icon.classList.add('spin');
   try {
-    const d = await api('/api/status' + (force ? '?refresh=1' : ''));
+    const d = await api('/api/status' + (force ? '?refresh=1' : preview ? '?preview=1' : ''));
     if (!d.ok) {
       if (notify) toast(d.message || '读取状态失败', 'err');
       return false;
     }
+    if (request !== readingId) return false;
     lastData = d;
     renderAll(d);
+    updated = true;
+    const age = d.preview_age || 0;
+    stamp.textContent = age >= 15
+      ? `显示 ${age} 秒前的设备信息 · 正在更新…`
+      : '状态读取于 ' + new Date().toLocaleTimeString('zh-CN');
+    if (preview && age >= 15) void loadStatus(false, false);
+    stamp.classList.remove('warn');
     if (notify) toast('状态已刷新', 'ok', 1800);
     return true;
   } catch (e) {
@@ -995,8 +1156,123 @@ async function loadStatus(force, notify) {
     }
     return false;
   } finally {
+    reading--;
+    if (!updated && request === readingId) {
+      stamp.textContent = '刷新失败 · 数据可能已过期';
+      stamp.classList.add('warn');
+    }
     if (icon) icon.classList.remove('spin');
   }
+}
+
+function segmentLine(m) {
+  const seg = m.segment;
+  if (seg) return `<div class="network" title="网关 ${esc(seg.gateway)} · 地址池 ${esc(seg.pool)}"><b>${esc(seg.interface)}</b> ${esc(seg.network)}</div>`;
+  if (m.kind === 'host' || m.mode === 'wan') {
+    return `<div class="network"><b>${esc(lastData.wan?.wan_if || 'WAN')}</b> 公网出口</div>`;
+  }
+  const label = !m.ip ? '暂无地址，无法匹配网段' : '未匹配托管网段';
+  return `<div class="network muted">${esc(label)}</div>`;
+}
+
+let historyKey = '';
+function renderHistory(rows) {
+  const key = JSON.stringify(rows);
+  if (key === historyKey) return;
+  historyKey = key;
+  const track = $('timeline');
+  track.replaceChildren();
+  $('history-summary').textContent = rows.length
+    ? `最近 ${rows.length} 次 · ${rows.filter(r => !r.ok).length} 次失败 · 最新在右侧` : '等待首次同步';
+  $('event-detail').textContent = '';
+  for (const r of [...rows].reverse()) {
+    const button = document.createElement('button');
+    const time = new Date(r.time * 1000).toLocaleString('zh-CN', {hour12:false});
+    button.title = time + (!r.ok ? ' 失败' : r.attention ? ` ${r.attention} 项需关注` : ' 成功');
+    button.setAttribute('aria-label', button.title);
+    button.className = !r.ok ? 'failure' : r.attention ? 'attention' : 'success';
+    button.onclick = () => {
+      track.querySelector('.selected')?.classList.remove('selected');
+      button.classList.add('selected');
+      $('event-detail').textContent = `${button.title}　新增 ${r.created}　更新 ${r.updated}　清理 ${r.deleted}　无变化 ${r.unchanged}`;
+    };
+    track.append(button);
+  }
+  track.lastElementChild?.click();
+  track.scrollLeft = track.scrollWidth;
+}
+
+function filterMappings(value) {
+  $('map-search').value = '';
+  $('map-filter').value = value;
+  renderMappingsPage();
+  switchPage('mappings');
+}
+
+function localTime(ts) {
+  return ts ? new Date(ts * 1000).toLocaleString('zh-CN', {hour12:false}) : '暂无记录';
+}
+
+function fieldList(items) {
+  return '<dl>' + items.map(([label, value]) =>
+    `<dt>${esc(label)}</dt><dd>${esc(value || '—')}</dd>`).join('') + '</dl>';
+}
+
+function inspect(title, html) {
+  $('inspect-title').textContent = title;
+  $('inspect-body').innerHTML = html;
+  $('inspector').showModal();
+  $('inspector').scrollTop = 0;
+}
+
+function openPrefixes() {
+  if (!lastData) return;
+  const rows = lastData.prefix_history || [];
+  inspect('公网前缀历史', `<div class="route">同步时观测到的最近 32 段记录。时间为首次检测时间，实际切换可能更早。</div>` +
+    fieldList([['当前 WAN', lastData.wan?.prefix64], ['已应用的网络配置', lastData.managed_prefix]]) +
+    (rows.length ? fieldList(rows.map((r,i) => [(i ? '' : '最近观测 · ') + localTime(r.time), r.prefix]))
+      : '<p class="muted">等待首次有效的公网前缀。</p>'));
+}
+
+function openDetails(id) {
+  const m = lastData?.mappings.find(row => row.vmid === id);
+  if (!m) return;
+  const host = m.kind === 'host';
+  const seg = m.segment;
+  const wan = lastData.wan?.wan_if || 'WAN';
+  const route = [wan, seg?.interface, m.name].filter(Boolean).join('  →  ');
+  inspect(m.name, `<div class="route">${esc(route)}<br>${esc(m.fqdn || '未配置域名')}</div>` +
+    fieldList([
+      ['设备', host ? 'PVE 宿主机' : `${m.kind.toUpperCase()} · VMID ${id} · ${m.status}`],
+      ...(!host ? [['网卡 MAC', m.macs?.join(' / ')]] : []),
+      ['目标 IPv6', m.ip], ['地址来源', m.ip_source],
+      ...(seg ? [['托管网段',seg.network],['网关',seg.gateway],['地址池',seg.pool]] : []),
+      ['上次处理', localTime(m.checked_at)], ['上次记录域名', m.previous_fqdn],
+      ['上次记录地址',m.cf_ip], ['当前状态',m.enabled ? m.sync_msg : '已停用'],
+      ['解析模式',lastData.config.proxied ? 'Cloudflare 代理' : '仅 DNS']
+    ]) + `<div class="toolbar-right">
+      <button id="lookup" class="btn btn-primary" ${m.enabled && m.ip && m.fqdn ? '' : 'disabled'}>检查解析</button>
+      <button id="detail-edit" class="btn btn-secondary">编辑映射</button>
+      <button id="detail-copy" class="btn btn-secondary" ${m.ip ? '' : 'disabled'}>复制 IP</button></div>
+      <div id="lookup-result" role="status" class="muted">按需查询 PVE 本机解析器，结果可能受本地缓存影响。</div>`);
+  $('detail-edit').onclick = () => {
+    $('inspector').close();
+    host ? openSelfModal() : openVmModal(id);
+  };
+  $('detail-copy').onclick = () => copyText(m.ip);
+  const btn = $('lookup'), result = $('lookup-result');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    result.textContent = '正在查询…';
+    try {
+      const r = await api('/api/check-resolution', {key:m.key});
+      result.textContent = r.fqdn && (r.fqdn !== m.fqdn || r.ip !== m.ip)
+        ? '映射已变化，请刷新并重新打开详情。'
+        : [r.message, ...(r.addresses || [])].join('\n');
+    } catch {
+      result.textContent = '查询失败，请稍后重试';
+    } finally { btn.disabled = false; }
+  };
 }
 
 function renderAll(d) {
@@ -1012,7 +1288,12 @@ function renderAll(d) {
   $('side-zone-name').textContent = zname || '尚未识别';
 
   // 前缀与概览卡片
-  const p64 = d.ipv6_prefix64 || (d.wan && d.wan.prefix64) || '-';
+  const p64 = d.wan?.prefix64 || '未检测到';
+  const mismatch = d.wan?.prefix64 && d.managed_prefix && p64 !== d.managed_prefix;
+  $('prefix-alert').classList.toggle('hidden', !!d.wan?.prefix64 && !mismatch);
+  $('prefix-alert').textContent = mismatch
+    ? `公网前缀与已应用配置 ${d.managed_prefix} 不一致，请检查 /72 网段同步。`
+    : '尚未检测到公网 IPv6，请检查出口网卡和默认路由。';
   $('m-prefix').textContent = p64;
   $('m-prefix').title = p64;
   $('m-wanif').textContent = '出口网卡 ' + ((d.wan && d.wan.wan_if) || '-');
@@ -1022,7 +1303,11 @@ function renderAll(d) {
   const list = d.mappings || [];
   const enabledList = list.filter(m => m.enabled);
   const okCount = enabledList.filter(m => m.sync_state === 'synced').length;
-  const errCount = enabledList.filter(m => m.sync_state === 'error' || m.sync_state === 'conflict').length;
+  const errCount = enabledList.filter(m => ['error','conflict','no_ip'].includes(m.sync_state)).length;
+  $('issues').textContent = `异常 / 无地址  ${errCount} ↗`;
+  $('issues').classList.toggle('warn', errCount > 0);
+  $('pending-count').textContent = `待同步  ${enabledList.length - okCount - errCount} ↗`;
+  $('progress-fill').style.width = (100 * okCount / (enabledList.length || 1)) + '%';
   $('nav-map-count').textContent = enabledList.length;
   $('m-map-stats').textContent = `${okCount} / ${enabledList.length}`;
   $('m-map-sub').textContent = enabledList.length
@@ -1038,45 +1323,29 @@ function renderAll(d) {
     $('m-sync-time').textContent = `${dt.toTimeString().slice(0, 8)}（${rel}）`;
     $('m-sync-msg').textContent = ls.message || '';
     $('m-sync-msg').title = ls.message || '';
-    $('m-sync-dot').className = 'dot ' + (ls.ok ? '' : 'red');
-    $('side-dot').className = 'dot ' + (ls.ok ? '' : 'amber');
-    $('side-health-text').textContent = ls.ok ? 'DDNS 状态正常' : '最近同步有异常';
+    $('m-sync-dot').className = 'dot ' + (!ls.ok ? 'red' : ls.attention ? 'amber' : '');
+    $('side-dot').className = 'dot ' + (ls.ok && !errCount ? '' : 'amber');
+    $('side-health-text').textContent = !ls.ok ? '最近同步有异常' : errCount ? `${errCount} 项需关注` : 'DDNS 状态正常';
   } else {
     $('m-sync-time').textContent = '尚未同步';
     $('m-sync-msg').textContent = '请检查 Cloudflare 设置';
     $('m-sync-dot').className = 'dot gray';
   }
 
-  // 概览简表（最多 8 条）
-  const ovRows = list.slice(0, 8).map(m => `
+  // 概览与映射列表共享网段信息
+  const ovRows = list.map(m => `
     <tr>
       <td>
-        <div class="vm-cell-name">${esc(m.name)}</div>
+        <button class="vm-cell-name inspect" onclick="openDetails(${Number(m.vmid)})">${esc(m.name)}</button>
         <div class="vm-cell-meta">${m.kind === 'host' ? 'PVE 宿主机' : 'VMID ' + m.vmid}</div>
       </td>
-      <td><span class="mono fqdn-text" style="font-size:11.5px;">${m.fqdn ? esc(m.fqdn) : '<span class="muted">-</span>'}</span>${m.ip ? `<span class="ov-col-ip-sub">${esc(m.ip)}</span>` : ''}</td>
-      <td class="mono ov-col-ip" style="font-size:11.5px;word-break:break-all;">${m.ip ? esc(m.ip) : '<span class="muted">' + esc(m.ip_source || '无 IPv6') + '</span>'}</td>
+      <td><span class="mono fqdn-text" style="font-size:11.5px;">${m.fqdn ? esc(m.fqdn) : '<span class="muted">-</span>'}</span><span class="ov-col-ip-sub">${esc(m.ip || "—")}${segmentLine(m)}</span></td>
+      <td class="mono ov-col-ip" style="font-size:11.5px;word-break:break-all;">${m.ip ? esc(m.ip) : '<span class="muted">' + esc(m.ip_source || '无 IPv6') + '</span>'}${segmentLine(m)}</td>
       <td>${renderStatus(m.sync_state, m.sync_msg, m.cf_ip)}</td>
     </tr>`).join('');
   $('ov-tbody').innerHTML = ovRows || '<tr><td colspan="4" class="empty-cell">暂未找到符合条件的虚拟机</td></tr>';
 
-  // 网段列表
-  const segs = d.segments || [];
-  $('seg-count-lbl').textContent = segs.length ? `${segs.length} 个网段` : '';
-  if (segs.length) {
-    $('seg-list-bd').innerHTML = segs.map(s => `
-      <div class="seg-item">
-        <div class="seg-item-top">
-          <span class="seg-item-name">${esc(s.interface)}</span>
-          <span class="badge badge-blue">/72</span>
-        </div>
-        <div class="seg-item-net">${esc(s.network)}</div>
-        <div class="seg-item-sub">网关 ${esc(s.gateway)}</div>
-      </div>`).join('');
-  } else {
-    $('seg-list-bd').innerHTML = '<div class="muted" style="font-size:12.5px;">尚未读取到 /72 网段信息。请先在 config.py 配好并运行 ipv6sync。</div>';
-  }
-
+  renderHistory(d.history || (d.last_sync ? [d.last_sync] : []));
   renderMappingsPage();
 }
 
@@ -1091,7 +1360,7 @@ function renderStatus(state, msg, cfIp) {
     error: ['error', 'status-text-red', '同步失败'],
   };
   const [dot, cls, label] = map[state] || ['', 'status-text-muted', state || '未知'];
-  const tip = (msg || '') + (cfIp ? ('\n当前 DNS 记录: ' + cfIp) : '');
+  const tip = (msg || '') + (cfIp ? ('\n上次记录地址: ' + cfIp) : '');
   return `<span class="status-tag" title="${esc(tip)}" style="cursor:default;"><span class="status-dot ${dot}"></span><span class="${cls}">${label}</span></span>`;
 }
 
@@ -1102,9 +1371,10 @@ function renderMappingsPage() {
 
   const filtered = (lastData.mappings || []).filter(m => {
     if (q) {
-      const hay = `${m.vmid} ${m.name} ${m.fqdn} ${m.ip}`.toLowerCase();
+      const hay = `${m.vmid} ${m.name} ${m.fqdn} ${m.ip} ${m.segment?.interface || ""} ${m.segment?.network || ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
+    if (filter === 'pending' && m.sync_state !== 'pending') return false;
     if (filter === 'synced' && m.sync_state !== 'synced') return false;
     if (filter === 'disabled' && m.enabled) return false;
     if (filter === 'abnormal' && !(m.enabled && (m.sync_state === 'error' || m.sync_state === 'conflict' || m.sync_state === 'no_ip'))) return false;
@@ -1143,7 +1413,7 @@ function renderMappingsPage() {
         <td>
           <div class="vm-cell-name" title="${esc(m.name)}">
             <span class="dot ${dotCls}" title="${m.status === 'running' ? '运行中' : esc(m.status)}"></span>
-            <span>${esc(m.name)}</span>
+            <button class="inspect" onclick="openDetails(${Number(m.vmid)})">${esc(m.name)}</button>
             <span class="tag-type" ${isHost ? 'style="background:#dbeafe;color:#1d4ed8;"' : ''}>${typeLabel}</span>
           </div>
           <div class="vm-cell-meta">${metaLine}</div>
@@ -1155,7 +1425,7 @@ function renderMappingsPage() {
           </div>
           ${m.note ? `<div class="muted" style="font-size:11px;margin-top:3px;">${esc(m.note)}</div>` : ''}
         </td>
-        <td>${ipCell}</td>
+        <td>${ipCell}${segmentLine(m)}</td>
         <td>${renderStatus(m.sync_state, m.sync_msg, m.cf_ip)}${errHtml}</td>
         <td style="text-align:right;">
           <button class="btn btn-sm btn-secondary" onclick="${configHandler}">配置</button>
@@ -1359,7 +1629,7 @@ function setAuthTab(t) {
 }
 
 // 监听设置表单任何修改，标记 dirty，自动轮询不覆盖输入
-for (const id of ['cfg-token','cfg-email','cfg-gkey','cfg-base-host','cfg-zone-name','cfg-ttl','cfg-interval',
+for (const id of ['cfg-token','cfg-email','cfg-gkey','cfg-base-host','cfg-ttl','cfg-interval',
                   'cfg-proxied','cfg-include-lxc','cfg-include-stopped','cfg-cleanup','cfg-overwrite']) {
   document.addEventListener('DOMContentLoaded', () => {
     const el = $(id);
@@ -1374,7 +1644,6 @@ function populateSettings(cfg) {
   setAuthTab(cfg.auth_type || 'token');
   settingsDirty = false;
   $('cfg-base-host').value = cfg.base_host || '';
-  $('cfg-zone-name').value = cfg.zone_name || '';
   $('cfg-email').value = cfg.email || '';
   $('cfg-ttl').value = cfg.ttl || 60;
   $('cfg-interval').value = cfg.interval || 60;
@@ -1408,7 +1677,6 @@ function collectSettings() {
     email: $('cfg-email').value.trim(),
     global_key: $('cfg-gkey').value.trim(),
     base_host: $('cfg-base-host').value.trim(),
-    zone_name: $('cfg-zone-name').value.trim(),
     ttl: parseInt($('cfg-ttl').value || '60', 10),
     interval: parseInt($('cfg-interval').value || '60', 10),
     proxied: $('cfg-proxied').checked,
@@ -1460,6 +1728,7 @@ async function syncNow(btn) {
 }
 
 async function runIPv6Sync(btn) {
+  if (!confirm('检查并应用 /72 网段配置？网段变化时可能重启 DHCPv6 服务并更新租约。')) return;
   btn.disabled = true;
   try {
     const r = await api('/api/ipv6-run', {});
@@ -1511,7 +1780,7 @@ document.addEventListener('keydown', (e) => {
       settingsLoaded = false;
       showApp();
       switchPage('overview');
-      await loadStatus(true, false);
+      await loadStatus(false, false, true);
     } else {
       showLogin();
     }

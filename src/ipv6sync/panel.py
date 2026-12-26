@@ -11,16 +11,17 @@ panel.py — PVE 虚拟机自动 DDNS Web 面板（Cloudflare AAAA）
   - 仅使用 Python 标准库；PVE 上无需 pip 安装任何包
 
 用法：
-  python3 panel.py                          # 启动面板服务（前台，供 systemd 调用）
-  python3 panel.py --sync-now               # 立即执行一次 DDNS 同步（供脚本/cron 调用）
-  python3 panel.py --set-password <密码>    # 设置/重置面板登录密码
-  python3 panel.py --self-test              # 离线自检（模拟 VM 和模拟 Cloudflare）
-  python3 panel.py --demo                   # 本地演示模式（无需 PVE / 真实 Token，浏览器直接体验）
+  python3 -m ipv6sync.panel                          # 启动面板服务（前台，供 systemd 调用）
+  python3 -m ipv6sync.panel --sync-now               # 立即执行一次 DDNS 同步（供脚本/cron 调用）
+  python3 -m ipv6sync.panel --set-password <密码>    # 设置/重置面板登录密码
+  python3 -m ipv6sync.panel --self-test              # 离线自检（模拟 VM 和模拟 Cloudflare）
+  python3 -m ipv6sync.panel --demo                   # 本地演示模式（无需 PVE / 真实 Token，浏览器直接体验）
 """
 
 import argparse
 import concurrent.futures
 import csv
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -44,6 +45,8 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__ as VERSION
+from .diagnostics import check_resolution, observe_prefix
+
 CF_COMMENT = "pve-ipv6sync-panel"     # 写入 Cloudflare 记录的 comment，用于识别本面板管理的记录
 PBKDF2_ITER = 200000
 
@@ -463,8 +466,10 @@ def list_pve_guests(include_lxc=True, include_stopped=False):
     if rc == 0 and out:
         try:
             items = json.loads(out)
-        except Exception:
-            items = []
+        except ValueError as exc:
+            raise RuntimeError("PVE 资源清单解析失败，已暂停同步") from exc
+        if not isinstance(items, list):
+            raise RuntimeError("PVE 资源清单格式异常，已暂停同步")
         local_node = os.uname().nodename if hasattr(os, "uname") else ""
         for it in items:
             kind = it.get("type")
@@ -487,33 +492,39 @@ def list_pve_guests(include_lxc=True, include_stopped=False):
     else:
         # 兜底：解析本机 qm list / pct list
         rc_q, out_q, _ = run_cmd(["qm", "list"], timeout=10)
-        if rc_q == 0:
-            for line in out_q.splitlines()[1:]:
-                m = re.match(r"^\s*(\d+)\s+(.+?)\s+(running|stopped|paused)\s+", line)
-                if not m:
-                    continue
-                vmid, name, status = int(m.group(1)), m.group(2).strip(), m.group(3)
-                if status != "running" and not include_stopped:
-                    continue
-                conf = read_guest_conf("qemu", "", vmid)
-                if re.search(r"^template:\s*1\s*$", conf, re.M):
-                    continue
-                guests.append({"vmid": vmid, "kind": "qemu", "node": "", "name": name, "status": status})
+        if rc_q != 0 or not out_q.strip() or "VMID" not in out_q.splitlines()[0].split():
+            raise RuntimeError("无法读取 QEMU 清单，已暂停同步")
+        for line in out_q.splitlines()[1:]:
+            m = re.match(r"^\s*(\d+)\s+(.+?)\s+(running|stopped|paused)\s+", line)
+            if not m:
+                if line.strip():
+                    raise RuntimeError("QEMU 清单格式异常，已暂停同步")
+                continue
+            vmid, name, status = int(m.group(1)), m.group(2).strip(), m.group(3)
+            if status != "running" and not include_stopped:
+                continue
+            conf = read_guest_conf("qemu", "", vmid)
+            if re.search(r"^template:\s*1\s*$", conf, re.M):
+                continue
+            guests.append({"vmid": vmid, "kind": "qemu", "node": "", "name": name, "status": status})
         if include_lxc:
             rc_l, out_l, _ = run_cmd(["pct", "list"], timeout=10)
-            if rc_l == 0:
-                for line in out_l.splitlines()[1:]:
-                    toks = line.split()
-                    if len(toks) >= 2 and toks[0].isdigit():
-                        vmid, status = int(toks[0]), toks[1]
-                        if status != "running" and not include_stopped:
-                            continue
-                        conf = read_guest_conf("lxc", "", vmid)
-                        name = "lxc-{}".format(vmid)
-                        m = re.search(r"^hostname:\s*(.+)$", conf, re.M)
-                        if m:
-                            name = m.group(1).strip()
-                        guests.append({"vmid": vmid, "kind": "lxc", "node": "", "name": name, "status": status})
+            if rc_l != 0 or not out_l.strip() or "VMID" not in out_l.splitlines()[0].split():
+                raise RuntimeError("无法读取 LXC 清单，已暂停同步")
+            for line in out_l.splitlines()[1:]:
+                toks = line.split()
+                if toks and (len(toks) < 2 or not toks[0].isdigit()):
+                    raise RuntimeError("LXC 清单格式异常，已暂停同步")
+                if toks:
+                    vmid, status = int(toks[0]), toks[1]
+                    if status != "running" and not include_stopped:
+                        continue
+                    conf = read_guest_conf("lxc", "", vmid)
+                    name = "lxc-{}".format(vmid)
+                    m = re.search(r"^hostname:\s*(.+)$", conf, re.M)
+                    if m:
+                        name = m.group(1).strip()
+                    guests.append({"vmid": vmid, "kind": "lxc", "node": "", "name": name, "status": status})
 
     # 补充 MAC 地址、过滤模板
     out = []
@@ -650,6 +661,27 @@ def ip_in_nets(ip, nets):
 # DDNS 核心管理器
 # ===========================================================================
 
+def attach_segments(mappings, segments):
+    """Match the published IPv6, including manual overrides, by longest prefix."""
+    networks = []
+    for segment in segments:
+        try:
+            net = ipaddress.IPv6Network(segment["network"], strict=False)
+        except (ValueError, KeyError, TypeError):
+            continue
+        networks.append((net, segment))
+    networks.sort(key=lambda item: item[0].prefixlen, reverse=True)
+    for row in mappings:
+        row["segment"] = None
+        if row["kind"] == "host" or row["mode"] == "wan":
+            continue
+        try:
+            address = ipaddress.IPv6Address(row["ip"])
+        except (ValueError, TypeError):
+            continue
+        row["segment"] = next((seg for net, seg in networks if address in net), None)
+
+
 class DDNSManager:
     def __init__(self, config_file=DDNS_CONFIG_FILE, state_file=DDNS_STATE_FILE,
                  cf_factory=None, guest_provider=None, ipv6_provider=None, demo=False,
@@ -664,8 +696,9 @@ class DDNSManager:
 
         self._cfg_lock = threading.Lock()
         self._sync_lock = threading.Lock()
-        self._vm_cache_lock = threading.Lock()
-        self._vm_cache = (0.0, [])
+        self._probe_lock = threading.Lock()
+        self._resolver_slots = threading.BoundedSemaphore(2)
+        self._probe_cache = None
         self.wake_event = threading.Event()
 
         self.sessions = {}  # token -> expire_ts
@@ -706,6 +739,10 @@ class DDNSManager:
         return st
 
     def save_state(self, st):
+        if st.get("last_sync"):
+            keys = ("time", "ok", "created", "updated", "deleted", "unchanged", "attention")
+            summary = {k: st["last_sync"].get(k, 0) for k in keys}
+            st["history"] = [summary] + st.get("history", [])[:47]
         write_json_atomic(self.state_file, st, mode=0o600)
 
     # ---------- 登录安全 ----------
@@ -857,29 +894,31 @@ class DDNSManager:
                     results[vmid] = res
         return results, wan_info
 
-    def get_guests_cached(self, cfg, force=False):
-        if self._guest_provider:
-            return self._guest_provider(cfg)
+    @staticmethod
+    def _probe_key(cfg):
+        return (cfg.get("include_lxc", True), cfg.get("include_stopped", False),
+                json.dumps(cfg.get("overrides", {}), sort_keys=True))
 
-        key = (cfg.get("include_lxc", True), cfg.get("include_stopped", False))
-        with self._vm_cache_lock:
-            cache_map = getattr(self, "_vm_cache_map", {})
-            ent = cache_map.get(key)
-            if ent and not force and time.time() - ent[0] < 20.0:
-                return ent[1]
+    def _probe(self, cfg, force):
+        key = self._probe_key(cfg)
+        with self._probe_lock:
+            cached = self._probe_cache
+            if (not force and not self.demo and cached and cached[0] == key
+                    and time.monotonic() - cached[1] < 15):
+                return cached[2]
+            guests = (self._guest_provider(cfg) if self._guest_provider
+                      else list_pve_guests(include_lxc=key[0], include_stopped=key[1]))
+            result = (guests, *self._collect_vm_ips(guests, cfg))
+            self._probe_cache = (key, time.monotonic(), result)
+            return result
 
-        guests = list_pve_guests(include_lxc=key[0], include_stopped=key[1])
-        with self._vm_cache_lock:
-            self._vm_cache_map = {key: (time.time(), guests)}
-        return guests
-
-    def build_mappings(self, cfg, force_guests=False):
-        guests = self.get_guests_cached(cfg, force=force_guests)
-        ip_map, wan_info = self._collect_vm_ips(guests, cfg)
+    def build_mappings(self, cfg, force_guests=False, state=None, snapshot=None):
+        guests, ip_map, wan_info = snapshot or self._probe(cfg, force_guests)
 
         base_host = normalize_fqdn(cfg.get("base_host", ""))
         overrides = cfg.get("overrides", {})
-        state = self.load_state()
+        if state is None:
+            state = self.load_state()
         last_results = state.get("results", {})
 
         # 1. 先算出每台的候选前缀与优先级：手动 sub 最优先 > 已认领过的稳定名字 > 新机器
@@ -931,6 +970,7 @@ class DDNSManager:
                 "key": key_str,
                 "kind": g["kind"],
                 "name": g["name"],
+                "macs": g.get("macs", []),
                 "status": g["status"],
                 "enabled": bool(enabled),
                 "sub_raw": ov.get("sub", ""),
@@ -997,6 +1037,8 @@ class DDNSManager:
             e["sync_state"] = lr.get("state", "pending")
             e["sync_msg"] = lr.get("msg", "尚未同步")
             e["cf_ip"] = lr.get("cf_ip", "")
+            e["checked_at"] = lr.get("time")
+            e["previous_fqdn"] = lr.get("fqdn", "")
 
             if not e["enabled"]:
                 e["sync_state"] = "disabled"
@@ -1014,6 +1056,12 @@ class DDNSManager:
             elif e["ip"] and not is_global_ipv6(e["ip"]):
                 e["sync_state"] = "no_ip"
                 e["sync_msg"] = "地址非 2000::/3 公网 IPv6（跳过，保留原记录）"
+
+            if e["sync_state"] == "synced":
+                if not e["ip"]:
+                    e.update(sync_state="no_ip", sync_msg="当前未检测到 IPv6，保留原记录")
+                elif lr.get("fqdn") != fqdn or not same_ipv6(e["ip"], e["cf_ip"]):
+                    e.update(sync_state="pending", sync_msg="域名或地址已变化，等待同步")
 
             for k in ("_prio",):
                 e.pop(k, None)
@@ -1033,7 +1081,6 @@ class DDNSManager:
             return zc["zone_id"], zc["zone_name"]
         zone_id, zone_name = cf.find_zone(base_host, override)
         state["zone_cache"] = {"key": cache_key, "zone_id": zone_id, "zone_name": zone_name}
-        self.save_state(state)
         return zone_id, zone_name
 
     def test_cloudflare(self, form):
@@ -1225,6 +1272,9 @@ class DDNSManager:
                 self.save_state(st)
                 return {"ok": False, "message": msg}
 
+            mappings, wan_info = self.build_mappings(cfg, force_guests=True, state=st)
+            observe_prefix(st, wan_info.get("prefix64"), ts)
+
             cf = self._cf_factory(cfg)
             try:
                 zone_id, zone_name = self.resolve_zone(cf, cfg, st)
@@ -1238,7 +1288,6 @@ class DDNSManager:
                 log(msg)
                 return {"ok": False, "message": msg}
 
-            mappings, wan_info = self.build_mappings(cfg, force_guests=True)
             # 可选：让基础域名（如 host.464688.xyz）本身也指向 PVE 本机
             if cfg.get("self_enabled", True) and cfg.get("self_bind_root", False) and wan_info.get("wan_ip"):
                 mappings.append({
@@ -1392,12 +1441,16 @@ class DDNSManager:
             st["name_claims"] = new_claims
             st["results"] = results
 
+            attention = sum(r.get("state") in ("no_ip", "conflict", "error")
+                            for r in results.values())
             ok = not last_err_msgs
             msg = "新增 {}，更新 {}，清理 {}，无变化 {}".format(
                 stats["created"], stats["updated"], stats["deleted"], stats["unchanged"])
+            if attention:
+                msg += "，需关注 {} 项".format(attention)
             if last_err_msgs:
                 msg += "；部分失败（{} 项）：{}".format(len(last_err_msgs), last_err_msgs[0])
-            st["last_sync"] = {"time": ts, "ok": ok, "message": msg, **stats}
+            st["last_sync"] = {"time": ts, "ok": ok, "message": msg, "attention": attention, **stats}
             self.save_state(st)
             log("DDNS 同步完成: {}".format(msg))
             return {"ok": ok, "message": msg, "stats": stats}
@@ -1438,10 +1491,42 @@ class DDNSManager:
         except Exception as e:
             return False, "无法执行 ipv6sync run: {}".format(e)
 
-    def public_status(self, force=False):
+    def verify_mapping(self, key):
+        if not isinstance(key, str) or not self._resolver_slots.acquire(blocking=False):
+            return {"ok": False, "message": "查询繁忙，请稍后重试"}
+        try:
+            cfg = self.load_config()
+            mappings, _ = self.build_mappings(cfg)
+            row = next((m for m in mappings if m["key"] == key), None)
+            if (not row or not row["enabled"] or row["sub_error"]
+                    or not valid_domain(row["fqdn"]) or not is_global_ipv6(row["ip"])):
+                return {"ok": False, "message": "请先启用映射并检查域名和公网地址"}
+            if self.demo:
+                return {"ok": True, "message": "演示模式，未查询真实 DNS"}
+            result = check_resolution(row, cfg.get("proxied", False), run_cmd)
+            result.update(fqdn=row["fqdn"], ip=row["ip"])
+            return result
+        except RuntimeError as exc:
+            return {"ok": False, "message": str(exc)}
+        finally:
+            self._resolver_slots.release()
+
+    def public_status(self, force=False, preview=False):
         cfg = self.load_config()
-        mappings, wan_info = self.build_mappings(cfg, force_guests=force)
+        # Read the last complete tuple without waiting for an in-flight PVE probe.
+        # Only the first paint can use an older sample. Writes always probe live.
+        snapshot = None
+        age = 0
+        cached = self._probe_cache
+        if preview and not force and not self.demo and cached and cached[0] == self._probe_key(cfg):
+            elapsed = time.monotonic() - cached[1]
+            if elapsed < 120:
+                snapshot = cached[2]
+                age = int(elapsed)
+        if snapshot is None:
+            snapshot = self._probe(cfg, force)
         st = self.load_state()
+        mappings, wan_info = self.build_mappings(cfg, state=st, snapshot=snapshot)
         nets, _, v6st = load_managed_networks() if not self.demo else self._demo_managed_nets(full=True)
 
         tok = cfg.get("api_token") or cfg.get("global_key") or ""
@@ -1463,10 +1548,15 @@ class DDNSManager:
                 "pool": info.get("pool_summary", ""),
             })
 
+        attach_segments(mappings, segments)
         return {
             "version": VERSION,
             "config": pub_cfg,
             "last_sync": st.get("last_sync"),
+            "history": st.get("history", []),
+            "preview_age": age,
+            "prefix_history": st.get("prefix_history", []),
+            "managed_prefix": v6st.get("prefix64", ""),
             "zone": st.get("zone_cache", {}),
             "wan": wan_info,
             "ipv6_prefix64": v6st.get("prefix64", "") or wan_info.get("prefix64", ""),
@@ -1705,7 +1795,14 @@ def make_handler(mgr):
 
         def _send_html(self, html_text):
             body = html_text.encode("utf-8")
+            accepts = self.headers.get("Accept-Encoding", "").lower().split(",")
+            compress = any(item.strip() == "gzip" for item in accepts)
+            if compress:
+                body = gzip.compress(body, compresslevel=4)
             self.send_response(200)
+            self.send_header("Vary", "Accept-Encoding")
+            if compress:
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -1718,15 +1815,18 @@ def make_handler(mgr):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
-                length = 0
-            if length > 1024 * 1024:
-                return {}
-            raw = self.rfile.read(length) if length > 0 else b"{}"
+                length = -1
+            if length < 0 or length > 1024 * 1024:
+                self._send_json(413 if length > 0 else 400, {"ok": False, "message": "请求长度无效"})
+                return None
             try:
-                d = json.loads(raw.decode("utf-8"))
-                return d if isinstance(d, dict) else {}
-            except Exception:
-                return {}
+                data = json.loads(self.rfile.read(length) if length else b"{}")
+                if isinstance(data, dict):
+                    return data
+            except (ValueError, RecursionError):
+                pass
+            self._send_json(400, {"ok": False, "message": "需要有效的 JSON 对象"})
+            return None
 
         def _session_token(self):
             c = SimpleCookie(self.headers.get("Cookie", ""))
@@ -1768,7 +1868,12 @@ def make_handler(mgr):
                 if not self._require_auth():
                     return
                 force = "refresh=1" in (urllib.parse.urlparse(self.path).query or "")
-                st = mgr.public_status(force=force)
+                try:
+                    preview = "preview=1" in urllib.parse.urlparse(self.path).query.split("&")
+                    st = mgr.public_status(force=force, preview=preview)
+                except RuntimeError as exc:
+                    self._send_json(503, {"ok": False, "message": str(exc)})
+                    return
                 st["ok"] = True
                 st["demo"] = {"enabled": True} if mgr.demo else None
                 self._send_json(200, st)
@@ -1780,6 +1885,11 @@ def make_handler(mgr):
             if not self._require_post_header():
                 return
             form = self._read_json()
+            if form is None:
+                return
+            if path == "/api/login" and not isinstance(form.get("password", ""), str):
+                self._send_json(400, {"ok": False, "message": "密码格式无效"})
+                return
             ip = self.client_address[0]
 
             if path == "/api/login":
@@ -1806,6 +1916,9 @@ def make_handler(mgr):
             if path == "/api/test-cloudflare":
                 ok, msg, info = mgr.test_cloudflare(form)
                 self._send_json(200 if ok else 400, {"ok": ok, "message": msg, "info": info})
+                return
+            if path == "/api/check-resolution":
+                self._send_json(200, mgr.verify_mapping(form.get("key")))
                 return
             if path == "/api/sync":
                 res = mgr.sync_ddns(force=True)

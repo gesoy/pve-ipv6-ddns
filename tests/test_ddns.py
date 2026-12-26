@@ -2,6 +2,8 @@
 import os
 import sys
 import unittest
+import tempfile
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -17,6 +19,67 @@ class TestDDNS(unittest.TestCase):
     def test_ipv6_equivalence(self):
         self.assertTrue(P.same_ipv6("240e:0:0:0:0:0:0:1", "240e::1"))
         self.assertFalse(P.same_ipv6("240e::1", "240e::2"))
+
+    def test_network_membership(self):
+        rows = [dict(kind="qemu", mode="auto", ip=ip) for ip in
+                ("240e::1", "240e:0:0:0:100::1", "", "240f::1")]
+        rows.append(dict(kind="lxc", mode="wan", ip="240e::1"))
+        P.attach_segments(rows, [{"network": "bad"}, {"network": "240e::/64"},
+                                 {"network": "240e::/72"}])
+        self.assertEqual([r["segment"] for r in rows],
+                         [{"network": "240e::/72"}, {"network": "240e::/64"}, None, None, None])
+
+    def test_probe_cache_and_refresh(self):
+        mgr = P.DDNSManager(guest_provider=Mock(return_value=[]))
+        mgr._collect_vm_ips = Mock(return_value=({}, {}))
+        for cfg, force in [({}, False), ({}, False), ({}, True), ({"include_lxc": False}, False)]:
+            mgr._probe(cfg, force)
+        self.assertEqual(mgr._collect_vm_ips.call_count, 3)
+
+    def test_preview_does_not_block_or_replace_live_probe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mgr = P.DemoBackend(tmp).mgr
+            mgr.demo = False
+            mgr._collect_vm_ips = Mock(return_value=({}, {}))
+            with patch.object(P, "load_managed_networks", return_value=([], set(), {})):
+                mgr.public_status()
+                key, ts, snapshot = mgr._probe_cache
+                mgr._probe_cache = (key, ts - 40, snapshot)
+                data = mgr.public_status(preview=True)
+                self.assertGreaterEqual(data["preview_age"], 40)
+                self.assertEqual(mgr._collect_vm_ips.call_count, 1)
+                mgr.public_status()
+                mgr.public_status(force=True, preview=True)
+                mgr._probe_cache = (key, ts - 130, snapshot)
+                mgr.public_status(preview=True)
+                self.assertEqual(mgr._collect_vm_ips.call_count, 4)
+                mgr._probe_cache = (("wrong",), ts, snapshot)
+                mgr.public_status(preview=True)
+                self.assertEqual(mgr._collect_vm_ips.call_count, 5)
+
+    def test_inventory_failure(self):
+        with patch.object(P, "run_cmd", return_value=(124, "", "timeout")):
+            with self.assertRaises(RuntimeError):
+                P.list_pve_guests()
+        with patch.object(P, "run_cmd", return_value=(0, "{", "")):
+            with self.assertRaises(RuntimeError):
+                P.list_pve_guests()
+
+    def test_history_and_stale_dns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mgr = P.DemoBackend(tmp).mgr
+            st = mgr.load_state()
+            st["history"] = [{}] * 48
+            st["last_sync"] = {"time": 1, "ok": False, "message": "private"}
+            st["results"]["__self__"] = {"state": "synced", "cf_ip": "240e::a",
+                                           "fqdn": "previous.example.com"}
+            mgr.save_state(st)
+            data = mgr.public_status()
+            self.assertEqual(len(data["history"]), 48)
+            self.assertNotIn("message", data["history"][0])
+            self.assertEqual(data["mappings"][0]["sync_state"], "pending")
+            self.assertIsNone(data["mappings"][0]["segment"])
+            self.assertTrue(data["mappings"][1]["segment"])
 
     def test_full_ddns_self_test(self):
         # exercises MockCloudflare: create/idempotent/prefix change/rename/conflict/protected
