@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 
+from . import delegation
 from .config import load_sync_config, ConfigError
 
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$", re.IGNORECASE)
@@ -537,11 +538,15 @@ def cmd_run(dry_run=False):
     prefix64 = detect_prefix64(wan_if)
     layout = build_layout(prefix64, segments)
 
-    if not dry_run and verify_live_layout(read_state(cfg["STATE_FILE"]), layout, wan_if):
-        # 完全没变且运行状态正常，直接静默退出
-        return
-
-    apply_all(cfg, prefix64, layout, segments, dry_run=dry_run)
+    plans = delegation.layout(cfg, prefix64, segments)
+    if dry_run or not verify_live_layout(read_state(cfg["STATE_FILE"]), layout, wan_if):
+        apply_all(cfg, prefix64, layout, segments, dry_run=dry_run)
+    if dry_run:
+        for vmid, plan in plans.items():
+            log(f"[dry-run] LXC {vmid}: {plan}")
+    else:
+        # Guests can reboot or lose their addresses without a WAN change.
+        delegation.sync(cfg, plans)
 
 
 # ---------------------------------------------------------------------------

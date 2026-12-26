@@ -198,3 +198,20 @@ uninstall.sh         一键卸载
 ## License
 
 [MIT](LICENSE)
+
+## LXC 独享 IPv6 网段
+
+在已有 LAN 网桥上为每个 LXC 指定空闲的独立 /72 编号。先确认上游允许该地址范围，网桥能通过 RA 提供默认路由，PVE 已安装 ndppd，来宾有 Python 3 和 iproute2，并将该接口的 IPv6 模式设为手动。宿主机的 /etc/ndppd.conf 需由 ipv6sync 独占，脚本拒绝覆盖其他配置。来宾使用未绑定地址时需启用 net.ipv6.ip_nonlocal_bind。
+
+在 /etc/ipv6sync/config.toml 追加以下示例，按实际环境调整。每台容器一个 [[lxc]]，编号不能与其他容器或 [[segments]] 重复。offsets = [1] 绑定一个地址，改为 [1, 2, 10] 可绑定三个。
+
+```toml
+[[lxc]]
+vmid = 101
+bridge = "vmbr1"
+interface = "eth0"
+subnet_index = 2
+offsets = [1]
+```
+
+先用 ipv6sync dry-run 确认结果，再执行 ipv6sync run。每分钟从 WAN 的 /64 重新计算，PVE 通过容器链路本地地址路由整段并代理 NDP。容器网卡绑定指定的 /128，lo 的 local 路由接收整个 /72 的回包。再次同步时清理旧地址和旧路由，无需额外的 sock-shift 同步脚本。更改容器编号或删除配置时，应让原容器在线完成一次同步。

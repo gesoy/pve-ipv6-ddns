@@ -77,7 +77,7 @@ def _load_legacy_py(path):
 
 def _normalise(data):
     """Return internal uppercase dict from TOML-ish lowercase dict."""
-    out = {}
+    out = {"LXC": list(data.get("LXC", data.get("lxc", [])))}
     mapping = {
         "WAN_IF": "wan_interface",
         "GATEWAY_OFFSET": "gateway_offset",
@@ -219,6 +219,12 @@ def dumps_config_toml(cfg):
         res = s.get("reservations") or {}
         if res:
             lines.append("reservations = {}".format(_toml_value(dict(res))))
+        lines.append("")
+    for item in cfg.get("LXC", []):
+        lines.append("[[lxc]]")
+        for key in ("vmid", "bridge", "interface", "subnet_index", "offsets"):
+            if key in item:
+                lines.append("{} = {}".format(key, _toml_value(item[key])))
         lines.append("")
     return "\n".join(lines)
 
