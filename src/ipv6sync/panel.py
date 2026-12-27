@@ -1561,8 +1561,7 @@ class DDNSManager:
 
         for vmid, plan in v6st.get("lxc", {}).items():
             segments.append(dict(interface=f"LXC {vmid} · {plan['interface']}",
-                                 network=plan["network"], gateway=plan.get("via", ""),
-                                 pool=", ".join(plan["addresses"])))
+                                 network=plan["network"], bound=", ".join(plan["addresses"])))
         attach_segments(mappings, segments)
         return {
             "version": VERSION,

@@ -1197,6 +1197,7 @@ async function loadStatus(force, notify, preview = false) {
 
 function segmentLine(m) {
   const seg = m.segment;
+  if (seg?.bound) return `<div class="network" title="绑定地址 ${esc(seg.bound)}"><b>${esc(seg.interface)}</b> ${esc(seg.network)}</div>`;
   if (seg) return `<div class="network" title="网关 ${esc(seg.gateway)} · 地址池 ${esc(seg.pool)}"><b>${esc(seg.interface)}</b> ${esc(seg.network)}</div>`;
   if (m.kind === 'host' || m.mode === 'wan') {
     return `<div class="network"><b>${esc(lastData.wan?.wan_if || 'WAN')}</b> 公网出口</div>`;
@@ -1276,7 +1277,7 @@ function openDetails(id) {
       ['设备', host ? 'PVE 宿主机' : `${m.kind.toUpperCase()} · VMID ${id} · ${m.status}`],
       ...(!host ? [['网卡 MAC', m.macs?.join(' / ')]] : []),
       ['目标 IPv6', m.ip], ['地址来源', m.ip_source],
-      ...(seg ? [['托管网段',seg.network],['网关',seg.gateway],['地址池',seg.pool]] : []),
+      ...(seg?.bound ? [['独享网段',seg.network],['绑定地址',seg.bound]] : seg ? [['托管网段',seg.network],['网关',seg.gateway],['地址池',seg.pool]] : []),
       ['上次处理', localTime(m.checked_at)], ['上次记录域名', m.previous_fqdn],
       ['上次记录地址',m.cf_ip], ['当前状态',m.enabled ? m.sync_msg : '已停用'],
       ['解析模式',lastData.config.proxied ? 'Cloudflare 代理' : '仅 DNS']
