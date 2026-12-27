@@ -23,9 +23,18 @@ class TestDelegation(unittest.TestCase):
         saved = tomllib.loads(config.dumps_config_toml(self.cfg))
         self.assertEqual(config._normalise(saved)['LXC'], self.cfg['LXC'])
 
+    def test_dual_stack_uplink(self):
+        self.item.update(bridge='vmbr0', interface='eth1')
+        plan = self.plans()['101']
+        self.assertEqual((plan['bridge'], plan['interface']), ('vmbr0', 'eth1'))
+        self.assertEqual(plan['network'], '2001:db8:0:0:200::/72')
+        self.item['subnet_index'] = 1
+        with self.assertRaises(ValueError):
+            self.plans()
+
     def test_conflicts(self):
         for change in (dict(subnet_index=1), dict(subnet_index=256), dict(offsets=[0]),
-                       dict(offsets=[1, 1]), dict(offsets=[2**56]), dict(bridge='vmbr0')):
+                       dict(offsets=[1, 1]), dict(offsets=[2**56]), dict(bridge='vmbr9')):
             self.cfg['LXC'] = [dict(self.item, **change)]
             with self.assertRaises(ValueError):
                 self.plans()

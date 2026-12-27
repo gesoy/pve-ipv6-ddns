@@ -15,6 +15,9 @@ def layout(cfg, prefix, segments):
         return {}
     used = {s['subnet_index'] for s in segments}
     bridges = {s['interface'] for s in segments}
+    # A dual-stack LXC may share the uplink bridge with its upstream
+    # router. Keep the more-specific /72 return route via the guest.
+    bridges.add(cfg['WAN_IF'])
     parent = ipaddress.IPv6Network(prefix)
     plans = {}
     for item in cfg.get('LXC', []):
