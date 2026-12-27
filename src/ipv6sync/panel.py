@@ -487,7 +487,7 @@ def list_pve_guests(include_lxc=True, include_stopped=False):
                 "vmid": int(it["vmid"]),
                 "kind": kind,
                 "node": it.get("node") or local_node,
-                "name": it.get("name") or "vm-{}".format(it["vmid"]),
+                "name": (it.get("name") or "").strip(),
                 "status": status,
             })
     else:
@@ -520,12 +520,7 @@ def list_pve_guests(include_lxc=True, include_stopped=False):
                     vmid, status = int(toks[0]), toks[1]
                     if status != "running" and not include_stopped:
                         continue
-                    conf = read_guest_conf("lxc", "", vmid)
-                    name = "lxc-{}".format(vmid)
-                    m = re.search(r"^hostname:\s*(.+)$", conf, re.M)
-                    if m:
-                        name = m.group(1).strip()
-                    guests.append({"vmid": vmid, "kind": "lxc", "node": "", "name": name, "status": status})
+                    guests.append({"vmid": vmid, "kind": "lxc", "node": "", "name": "", "status": status})
 
     # 补充 MAC 地址、过滤模板
     out = []
@@ -533,6 +528,13 @@ def list_pve_guests(include_lxc=True, include_stopped=False):
         conf = read_guest_conf(g["kind"], g["node"], g["vmid"])
         if re.search(r"^template:\s*1\s*$", conf, re.M):
             continue
+        if not g["name"]:
+            field = "hostname" if g["kind"] == "lxc" else "name"
+            match = re.search(r"^" + field + r":[ \t]*(.+)$", conf, re.M)
+            g["name"] = match.group(1).strip() if match else ""
+            if not g["name"]:
+                g["name_missing"] = True
+                g["name"] = "vm-{}".format(g["vmid"])
         g["macs"] = parse_macs_from_conf(conf)
         out.append(g)
     out.sort(key=lambda x: x["vmid"])
@@ -962,12 +964,10 @@ class DDNSManager:
             else:
                 natural = sanitize_label(g["name"], vmid)
                 claimed = claims.get(key_str)
-                # 若名字变化导致旧 claim 明显不是当前名字风格，用户期望改名跟随（仅在用户手动 sub 时覆盖；
-                # 自动模式下若 VM 在 PVE 改了名字，应优先用新名字，只有冲突残留时才保留 claim）
-                if claimed and claimed != natural and not valid_label(natural):
+                # 清单暂缺名称时沿用已有标签。名称恢复后只保留当前名称的重名后缀。
+                if g.get("name_missing") and valid_label(claimed):
                     prefix = claimed
-                elif claimed and claimed != natural and claimed.endswith("-" + key_str):
-                    # 之前因为重名被追加了 -vmid，沿用该 claim 防止与别的同名 VM 来回抢名字
+                elif claimed == natural + "-" + key_str:
                     prefix = claimed
                 else:
                     prefix = natural

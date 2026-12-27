@@ -11,6 +11,25 @@ from ipv6sync import panel as P
 
 
 class TestDDNS(unittest.TestCase):
+    def test_missing_guest_name_recovers_without_sticky_fallback(self):
+        inventory = '[{"type":"lxc","vmid":902,"status":"running"}]'
+        mgr = P.DDNSManager()
+        def prefix(conf, claim, sub=""):
+            with patch.object(P, "run_cmd", return_value=(0, inventory, "")), \
+                    patch.object(P, "read_guest_conf", return_value=conf):
+                guests = P.list_pve_guests()
+            rows, _ = mgr.build_mappings(
+                {"base_host": "example.org", "overrides": {"902": {"sub": sub}}},
+                state={"name_claims": {"902": claim}}, snapshot=(guests, {}, {}))
+            return next(row["prefix"] for row in rows if row["key"] == "902")
+
+        self.assertEqual(prefix("", None), "vm-902")
+        self.assertEqual(prefix("", "debian"), "debian")
+        self.assertEqual(prefix("hostname: debian", "vm-902"), "debian")
+        self.assertEqual(prefix("hostname: debian", "old-902"), "debian")
+        self.assertEqual(prefix("hostname: debian", "debian-902"), "debian-902")
+        self.assertEqual(prefix("hostname: debian", "vm-902", "custom"), "custom")
+
     def test_lxc_address_requires_live_binding(self):
         address = "2409:1234:0:1:200::1"
         guest = dict(vmid=101, kind="lxc", status="running")
