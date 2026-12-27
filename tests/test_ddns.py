@@ -11,6 +11,21 @@ from ipv6sync import panel as P
 
 
 class TestDDNS(unittest.TestCase):
+    def test_lxc_address_requires_live_binding(self):
+        address = "2409:1234:0:1:200::1"
+        guest = dict(vmid=101, kind="lxc", status="running")
+        state = {"lxc": {"101": {"addresses": [address]}}}
+        ips = ["2409:1234:0:1:100::2", address]
+        def provider(g=None):
+            return ips if g else {"prefix64": "2409:1234:0:1::/64"}
+        with patch.object(P, "load_managed_networks", return_value=([], set(), state)), \
+                patch.object(P, "read_kea_leases", return_value={}), \
+                patch.object(P, "read_neigh_by_mac", return_value={}):
+            mgr = P.DDNSManager(ipv6_provider=provider)
+            self.assertEqual(mgr._collect_vm_ips([guest], {})[0][101][0], address)
+            ips.pop()
+            self.assertIsNone(mgr._collect_vm_ips([guest], {})[0][101][0])
+
     def test_password_hash(self):
         h = P.hash_password("s3cret!!")
         self.assertTrue(P.verify_password("s3cret!!", h))

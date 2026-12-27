@@ -39,7 +39,9 @@ def layout(cfg, prefix, segments):
 
 
 def run(*args):
-    return subprocess.check_output(args, text=True, timeout=25).strip()
+    # Debian's SysV ndppd stop can wait through two TERM/KILL cycles.
+    timeout = 100 if args[0] == 'systemctl' else 25
+    return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
 def proxy(wan, plans):

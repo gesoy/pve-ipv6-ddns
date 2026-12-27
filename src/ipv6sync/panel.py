@@ -386,6 +386,7 @@ class CloudflareAPI:
 def load_managed_networks():
     """从 ipv6sync 状态读取当前托管的 /72 网段，返回 (list[IPv6Network], set[排除网关IP], state_dict)。"""
     st = read_json(IPV6_STATE_FILE, {})
+    st["lxc"] = read_json(os.path.splitext(IPV6_STATE_FILE)[0] + ".lxc.json", {})
     nets = []
     gw_ips = set()
     for info in (st.get("layout") or {}).values():
@@ -804,7 +805,7 @@ class DDNSManager:
 
     def _collect_vm_ips(self, guests, cfg):
         """并行查询每台 VM 的候选 IPv6，返回 {vmid: (ip, source_desc)}。"""
-        nets, gw_ips, _ = self._demo_managed_nets(full=True) if self.demo else load_managed_networks()
+        nets, gw_ips, managed = self._demo_managed_nets(full=True) if self.demo else load_managed_networks()
         wan_info = self._ipv6_provider() if self._ipv6_provider else detect_wan_ipv6()
         wan_ip = wan_info.get("wan_ip", "")
         leases = {} if self.demo else read_kea_leases()
@@ -842,6 +843,16 @@ class DDNSManager:
                     cur_net64 = ipaddress.ip_network(wan_info["prefix64"])
             except Exception:
                 cur_net64 = None
+
+            # Trust only live interface addresses from this guest's current
+            # delegation. A pre-migration DHCP lease may still be valid.
+            plan = managed.get("lxc", {}).get(str(vmid)) if g["kind"] == "lxc" else None
+            if plan:
+                live = {str(ipaddress.IPv6Address(ip)) for ip in agent_ips if is_global_ipv6(ip)}
+                for ip in plan["addresses"]:
+                    if ip in live and (cur_net64 is None or ipaddress.IPv6Address(ip) in cur_net64):
+                        return vmid, (ip, "LXC 独享网段")
+                return vmid, (None, "未检测到已绑定的独享 IPv6")
 
             def valid_for_now(ip_list):
                 out = []
@@ -1548,6 +1559,10 @@ class DDNSManager:
                 "pool": info.get("pool_summary", ""),
             })
 
+        for vmid, plan in v6st.get("lxc", {}).items():
+            segments.append(dict(interface=f"LXC {vmid} · {plan['interface']}",
+                                 network=plan["network"], gateway=plan.get("via", ""),
+                                 pool=", ".join(plan["addresses"])))
         attach_segments(mappings, segments)
         return {
             "version": VERSION,
