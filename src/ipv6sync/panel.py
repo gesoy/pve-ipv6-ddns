@@ -45,6 +45,10 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__ as VERSION
+from pathlib import Path
+from functools import wraps
+from .storage import read_json, write_file
+from .core import select_wan_address
 from .diagnostics import check_resolution, observe_prefix
 
 CF_COMMENT = "pve-ipv6sync-panel"     # 写入 Cloudflare 记录的 comment，用于识别本面板管理的记录
@@ -106,23 +110,7 @@ def log(msg):
 
 
 def write_json_atomic(path, data, mode=0o600):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "{}.{}.tmp".format(path, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    if os.name == "posix":
-        os.chmod(tmp, mode)
-    os.replace(tmp, path)
-
-
-def read_json(path, default=None):
-    if not os.path.exists(path):
-        return {} if default is None else default
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {} if default is None else default
+    write_file(path, json.dumps(data, ensure_ascii=False, indent=2), mode)
 
 
 def hash_password(pw):
@@ -265,6 +253,8 @@ class CloudflareAPI:
             except urllib.error.HTTPError:
                 raise
             except Exception:
+                if method == "POST":  # 请求可能已经生效，下一轮先重新读取
+                    raise
                 # 退回强制 IPv4 的 HTTPS 连接（某些网络 IPv6 到 Cloudflare 会被重置）
                 opener_resp = urllib.request.build_opener(_IPv4HTTPSHandler()).open(req, timeout=self.timeout)
             with opener_resp as resp:
@@ -292,7 +282,7 @@ class CloudflareAPI:
                 return self._req(method, path, params=params, body=body, _retried=True)
             raise CFError(msg)
         except Exception as e:
-            if _attempt < 2:
+            if method != "POST" and _attempt < 2:
                 time.sleep(1.5 * (_attempt + 1))
                 return self._req(method, path, params=params, body=body, _retried=_retried, _attempt=_attempt + 1)
             raise CFError("无法连接 Cloudflare API（检查 PVE 网络/代理/DNS）: {}".format(e))
@@ -412,22 +402,7 @@ def detect_wan_ipv6(wan_if=None):
         src_ip = m.group(1)
 
     _, addr_out, _ = run_cmd(["ip", "-o", "-6", "addr", "show", "dev", wan_if, "scope", "global"], timeout=5)
-    ips = []
-    for line in addr_out.splitlines():
-        toks = line.split()
-        if "inet6" in toks:
-            cidr = toks[toks.index("inet6") + 1]
-            ip = cidr.split("/")[0]
-            if is_global_ipv6(ip):
-                ips.append((ip, "deprecated" in toks, "tentative" in toks))
-
-    chosen = None
-    if src_ip and any(x[0] == src_ip for x in ips):
-        chosen = src_ip
-    else:
-        good = [x[0] for x in ips if not x[1] and not x[2]] or [x[0] for x in ips]
-        chosen = good[0] if good else None
-
+    chosen = select_wan_address(addr_out, src_ip)
     net64 = str(ipaddress.ip_network("{}/64".format(chosen), strict=False)) if chosen else ""
     return {"wan_if": wan_if, "wan_ip": chosen or "", "prefix64": net64}
 
@@ -475,10 +450,12 @@ def list_pve_guests(include_lxc=True, include_stopped=False):
         for it in items:
             kind = it.get("type")
             if kind not in ("qemu", "lxc"):
-                continue
+                raise RuntimeError("PVE 资源类型异常，已暂停同步")
             if kind == "lxc" and not include_lxc:
                 continue
             status = it.get("status", "")
+            if status not in ("running", "stopped", "paused"):
+                raise RuntimeError("PVE 虚拟机状态未知，已暂停同步")
             if status != "running" and not include_stopped:
                 continue
             if it.get("template") == 1:
@@ -565,27 +542,21 @@ def read_kea_leases():
     now = int(time.time())
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            rows = list(csv.reader(f))
+            # Kea memfile appends changes. Only the final row for each address counts.
+            latest = {}
+            for row in csv.DictReader(f):
+                address = row.get("address") or row.get("#address")
+                if address:
+                    latest[address.strip()] = row
     except Exception:
         return result
 
-    header = None
-    for row in rows:
-        if not row:
-            continue
-        first = row[0].lstrip("#").strip()
-        if first == "address":
-            header = [c.lstrip("#").strip() for c in row]
-            continue
-        if header is None:
-            continue
+    for ip, d in latest.items():
         try:
-            d = dict(zip(header, row))
             hw = (d.get("hwaddr") or "").strip().lower()
-            ip = (d.get("address") or "").strip()
             state = (d.get("state") or "0").strip()
             expire = int(d.get("expire") or "0")
-            if state != "0" or (expire and expire < now):
+            if state != "0" or d.get("valid_lifetime") == "0" or (expire and expire <= now):
                 continue
             if not hw or not is_global_ipv6(ip):
                 continue
@@ -685,6 +656,14 @@ def attach_segments(mappings, segments):
         row["segment"] = next((seg for net, seg in networks if address in net), None)
 
 
+def config_transaction(fn):
+    @wraps(fn)
+    def locked(self, *args, **kwargs):
+        with self._cfg_lock:
+            return fn(self, *args, **kwargs)
+    return locked
+
+
 class DDNSManager:
     def __init__(self, config_file=DDNS_CONFIG_FILE, state_file=DDNS_STATE_FILE,
                  cf_factory=None, guest_provider=None, ipv6_provider=None, demo=False,
@@ -697,7 +676,7 @@ class DDNSManager:
         self._guest_provider = guest_provider  # 测试/demo 注入用
         self._ipv6_provider = ipv6_provider    # 测试/demo 注入用
 
-        self._cfg_lock = threading.Lock()
+        self._cfg_lock = threading.RLock()
         self._sync_lock = threading.Lock()
         self._probe_lock = threading.Lock()
         self._resolver_slots = threading.BoundedSemaphore(2)
@@ -722,9 +701,10 @@ class DDNSManager:
         with self._cfg_lock:
             data = read_json(self.config_file, {})
         cfg = json.loads(json.dumps(DEFAULT_CONFIG))
-        cfg.update(data if isinstance(data, dict) else {})
-        if not isinstance(cfg.get("overrides"), dict):
-            cfg["overrides"] = {}
+        for key, default in DEFAULT_CONFIG.items():
+            if key in data and type(data[key]) is not type(default):
+                raise ValueError(f"DDNS 配置类型无效: {key}")
+        cfg.update(data)
         return cfg
 
     def save_config(self, cfg):
@@ -755,11 +735,16 @@ class DDNSManager:
         return time.time() >= ban_until
 
     def record_login_fail(self, ip):
-        cnt, _ = self._login_fails.get(ip, (0, 0))
+        if len(self._login_fails) >= 4096 and ip not in self._login_fails:
+            self._login_fails.pop(next(iter(self._login_fails)))
+        cnt, until = self._login_fails.get(ip, (0, 0))
+        if until and time.time() >= until:
+            cnt = 0
         cnt += 1
         ban_until = time.time() + 60 if cnt >= 5 else 0
         self._login_fails[ip] = (cnt, ban_until)
 
+    @config_transaction
     def login(self, password, ip):
         if not self.check_login_allowed(ip):
             return None, "失败次数过多，请 60 秒后再试"
@@ -772,16 +757,18 @@ class DDNSManager:
         tok = secrets.token_urlsafe(32)
         with self._session_lock:
             now = time.time()
-            self.sessions = {k: v for k, v in self.sessions.items() if v > now}
-            self.sessions[tok] = now + 12 * 3600
+            self.sessions = {k: v for k, v in self.sessions.items() if v[0] > now}
+            if len(self.sessions) >= 256:
+                self.sessions.pop(next(iter(self.sessions)))
+            self.sessions[tok] = (now + 12 * 3600, ph)
         return tok, "ok"
 
     def valid_session(self, tok):
         if not tok:
             return False
-        with self._session_lock:
-            exp = self.sessions.get(tok, 0)
-            if exp < time.time():
+        with self._cfg_lock, self._session_lock:
+            exp, ph = self.sessions.get(tok, (0, ""))
+            if exp <= time.time() or ph != self.load_config().get("password_hash"):
                 self.sessions.pop(tok, None)
                 return False
             return True
@@ -790,6 +777,7 @@ class DDNSManager:
         with self._session_lock:
             self.sessions.pop(tok, None)
 
+    @config_transaction
     def change_password(self, old_pw, new_pw):
         if len(new_pw or "") < 8:
             return False, "新密码至少 8 位"
@@ -798,6 +786,7 @@ class DDNSManager:
             return False, "原密码不正确"
         cfg["password_hash"] = hash_password(new_pw)
         self.save_config(cfg)
+        Path(self.config_file).with_name("initial_password.txt").unlink(missing_ok=True)
         # 改密码后强制其他已登录会话下线，由当前页面自行重登
         with self._session_lock:
             self.sessions.clear()
@@ -808,7 +797,12 @@ class DDNSManager:
     def _collect_vm_ips(self, guests, cfg):
         """并行查询每台 VM 的候选 IPv6，返回 {vmid: (ip, source_desc)}。"""
         nets, gw_ips, managed = self._demo_managed_nets(full=True) if self.demo else load_managed_networks()
-        wan_info = self._ipv6_provider() if self._ipv6_provider else detect_wan_ipv6()
+        if self._ipv6_provider:
+            wan_info = self._ipv6_provider()
+        elif managed.get("wan_if"):
+            wan_info = detect_wan_ipv6(managed["wan_if"])
+        else:
+            wan_info = detect_wan_ipv6()
         wan_ip = wan_info.get("wan_ip", "")
         leases = {} if self.demo else read_kea_leases()
         neigh_map = {} if self.demo else read_neigh_by_mac()
@@ -828,6 +822,8 @@ class DDNSManager:
             if mode == "wan":
                 return vmid, (wan_ip, "跟随 PVE 公网 IPv6") if wan_ip else (None, "未找到 PVE 公网 IPv6")
 
+            if not wan_info.get("prefix64"):
+                return vmid, (None, "WAN 前缀不可用")
             # mode == auto
             agent_ips = []
             if g["status"] == "running":
@@ -845,6 +841,9 @@ class DDNSManager:
                     cur_net64 = ipaddress.ip_network(wan_info["prefix64"])
             except Exception:
                 cur_net64 = None
+
+            if cur_net64 is None:
+                return vmid, (None, "WAN 前缀无效")
 
             # Trust only live interface addresses from this guest's current
             # delegation. A pre-migration DHCP lease may still be valid.
@@ -866,12 +865,8 @@ class DDNSManager:
                         continue
                     if nets and not ip_in_nets(ip_norm, nets):
                         continue
-                    if not nets and cur_net64 is not None:
-                        try:
-                            if ipaddress.IPv6Address(ip_norm) not in cur_net64:
-                                continue
-                        except Exception:
-                            continue
+                    if ipaddress.IPv6Address(ip_norm) not in cur_net64:
+                        continue
                     out.append(ip_norm)
                 return sorted(set(out), key=lambda x: int(ipaddress.IPv6Address(x)))
 
@@ -1138,6 +1133,7 @@ class DDNSManager:
 
     # ---------- 设置保存 ----------
 
+    @config_transaction
     def update_settings(self, form):
         cfg = self.load_config()
         base_host = normalize_fqdn(form.get("base_host", cfg["base_host"]))
@@ -1192,6 +1188,7 @@ class DDNSManager:
         self.wake_event.set()  # 通知后台线程尽快同步一次
         return True, "设置已保存，正在后台同步"
 
+    @config_transaction
     def update_override(self, form):
         try:
             vmid = int(form.get("vmid"))
@@ -1220,6 +1217,7 @@ class DDNSManager:
         self.wake_event.set()
         return True, "已保存该虚拟机的映射设置"
 
+    @config_transaction
     def update_self_settings(self, form):
         """更新「PVE 本机」映射设置（无需 vmid）。"""
         cfg = self.load_config()
@@ -1300,12 +1298,12 @@ class DDNSManager:
                 return {"ok": False, "message": msg}
 
             # 可选：让基础域名（如 host.464688.xyz）本身也指向 PVE 本机
-            if cfg.get("self_enabled", True) and cfg.get("self_bind_root", False) and wan_info.get("wan_ip"):
+            if cfg.get("self_enabled", True) and cfg.get("self_bind_root", False):
                 mappings.append({
                     "vmid": 0, "key": "__self_root__", "kind": "host",
                     "name": "基础域名（PVE 本机）", "status": "running", "enabled": True,
                     "sub_raw": "", "prefix": "", "mode": "wan", "manual_ip": "",
-                    "ip": wan_info["wan_ip"], "ip_source": "PVE 公网 IPv6",
+                    "ip": wan_info.get("wan_ip", ""), "ip_source": "PVE 公网 IPv6",
                     "sub_error": "", "note": "", "fqdn": base_host,
                     "sync_state": "pending", "sync_msg": "", "cf_ip": "",
                     "hidden": True,
@@ -1381,7 +1379,9 @@ class DDNSManager:
                             ",".join(r.get("content", "") for r in others[:3]))
                         prev_cf_ip = others[0].get("content", "")
                         results[key] = {"state": "conflict", "msg": msg, "cf_ip": prev_cf_ip, "fqdn": fqdn, "time": ts}
-                        protected_fqdns.add(fqdn)
+                        protected_fqdns.update((last_fqdn, fqdn))
+                        if last_fqdn:
+                            results[key]["fqdn"] = last_fqdn
                         continue
 
                     target_pool = ours if ours else (cands if cfg.get("overwrite_unmanaged", False) else [])
@@ -1426,6 +1426,8 @@ class DDNSManager:
 
             # 自动清理：仅删除本面板创建/管理过、且当前已不需要的记录（改名、删 VM、停用、取消勾选）
             desired_fqdns = set(new_managed_fqdns)
+            # Keep ownership across missing addresses, deferred or failed deletes.
+            retained = set()
             if cfg.get("cleanup", True):
                 all_prev_owned_ids = set(managed_ids.values())
                 for r in existing:
@@ -1440,7 +1442,17 @@ class DDNSManager:
                             stats["deleted"] += 1
                             time.sleep(0.15)
                         except CFError as e:
+                            retained.add(rname)
                             last_err_msgs.append("清理旧记录 {} 失败: {}".format(rname, e))
+
+            if not cfg.get("cleanup", True):
+                retained.update(prev_fqdns)
+            retained.update(protected_fqdns & prev_fqdns)
+            retained_ids = {r["id"] for r in existing if normalize_fqdn(r["name"]) in retained}
+            for key, rid in managed_ids.items():
+                if rid in retained_ids:
+                    new_managed_ids.setdefault(key, rid)
+            new_managed_fqdns.update(retained)
 
             # name_claims / results 只保留当前映射列表里存在的 vmid，防止已删除 VM 的状态无限堆积
             present_keys = {m["key"] for m in mappings}
@@ -1598,17 +1610,20 @@ class DDNSManager:
             self.save_config(cfg)
             # 保存一次明文到 root 可读文件，方便用户首次登录
             pwfile = os.path.join(os.path.dirname(self.config_file), "initial_password.txt")
-            with open(pwfile, "w", encoding="utf-8") as f:
-                f.write("面板初始密码: {}\n请登录后立即在页面右上角“修改密码”中更改，并删除本文件。\n".format(pw))
-            os.chmod(pwfile, 0o600)
-            log("已生成初始登录密码，见 {}（或本日志）: {}".format(pwfile, pw))
+            write_file(pwfile, f"面板初始密码: {pw}\n请登录后立即修改密码。\n", 0o600)
+            log(f"已生成初始登录密码，见 {pwfile}")
 
         stop_flag = threading.Event()
 
         def loop():
             while not stop_flag.is_set():
-                c = self.load_config()
-                interval = int(c.get("interval", 60))
+                try:
+                    c = self.load_config()
+                    interval = max(15, int(c.get("interval", 60)))
+                except (OSError, ValueError, TypeError) as exc:
+                    log(f"配置读取异常，暂停同步 30 秒: {exc}")
+                    stop_flag.wait(30)
+                    continue
                 # 配置完整时才自动同步
                 has_auth = bool(c.get("api_token") or c.get("global_key")) or self.demo
                 if c.get("base_host") and has_auth:
@@ -1625,7 +1640,7 @@ class DDNSManager:
         t.start()
 
         handler_cls = make_handler(self)
-        httpd = ThreadingHTTPServer((host, port), handler_cls)
+        httpd = PanelServer((host, port), handler_cls)
         log("DDNS 面板已启动: http://{}:{}".format(host, port))
         try:
             httpd.serve_forever()
@@ -1783,6 +1798,29 @@ class DemoBackend:
 # HTTP 服务与 API
 # ===========================================================================
 
+class PanelServer(ThreadingHTTPServer):
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(32)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            request.settimeout(15)
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 def make_handler(mgr):
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPv6SyncPanel/{}".format(VERSION)
@@ -1900,6 +1938,11 @@ def make_handler(mgr):
                 return
             form = self._read_json()
             if form is None:
+                return
+            flags = ("enabled", "bind_root", "include_lxc", "include_stopped", "cleanup",
+                     "overwrite_unmanaged", "self_enabled", "self_bind_root", "proxied")
+            if any(type(form[k]) is not bool for k in flags if k in form):
+                self._send_json(400, {"ok": False, "message": "开关参数必须为布尔值"})
                 return
             if path == "/api/login" and not isinstance(form.get("password", ""), str):
                 self._send_json(400, {"ok": False, "message": "密码格式无效"})
@@ -2131,6 +2174,11 @@ def self_test():
             cf_factory=lambda c: mock_cf, guest_provider=guest_fn, ipv6_provider=None, demo=False,
         )
         orig_lmn = globals()["load_managed_networks"]
+        original_sources = {k: globals()[k] for k in
+                            ("read_kea_leases", "read_neigh_by_mac", "query_lxc_ipv6")}
+        globals()["read_kea_leases"] = dict
+        globals()["read_neigh_by_mac"] = dict
+        globals()["query_lxc_ipv6"] = lambda vmid: []
         orig_qm = globals()["query_qemu_agent_ipv6"]
         globals()["load_managed_networks"] = lambda: ([], set(), {})
         globals()["query_qemu_agent_ipv6"] = lambda vmid: [
@@ -2149,6 +2197,7 @@ def self_test():
                 if ip_val:
                     assert ip_val.startswith("240e:9999:8888:7777:"), "未过滤非当前 /64 的旧地址: {}".format(ip_val)
         finally:
+            globals().update(original_sources)
             globals()["load_managed_networks"] = orig_lmn
             globals()["query_qemu_agent_ipv6"] = orig_qm
             globals()["detect_wan_ipv6"] = orig_detect_wan

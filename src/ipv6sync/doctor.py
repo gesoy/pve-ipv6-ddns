@@ -2,6 +2,8 @@
 """Read-only health diagnostics for IPv6Sync (`ipv6sync doctor`)."""
 
 import os
+import json
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -98,7 +100,7 @@ def run_doctor(config_path=None):
         ("{}.accept_ra".format(wan), "/proc/sys/net/ipv6/conf/{}/accept_ra".format(wan)),
     ):
         try:
-            vals[key] = open(path).read().strip()
+            vals[key] = Path(path).read_text().strip()
         except Exception:
             vals[key] = "?"
     if vals.get("all.forwarding") == "1":
@@ -114,14 +116,30 @@ def run_doctor(config_path=None):
     sf = cfg.get("STATE_FILE")
     if os.path.exists(sf):
         try:
-            import json
-            st = json.load(open(sf))
+            st = core.read_state(sf)
             if prefix64 and st.get("prefix64") == prefix64:
-                checks.append(_c("OK", "同步状态", "state.json 前缀一致，NDP 代理 {} 个".format(len(st.get("proxy_ips", [])))))
+                layout = core.build_layout(prefix64, segs)
+                _, proxies, changes = core.live_plan(st, layout, wan)
+                ok = not changes and st.get("layout") == layout and not Path(sf + ".pending").exists()
+                checks.append(_c("OK" if ok else "FAIL", "同步状态",
+                                 f"期望 NDP 代理 {len(proxies)} 个，待修复 {len(changes)} 项"
+                                 + ("" if ok else "，请运行 ipv6sync run")))
+                plans = core.delegation.layout(cfg, prefix64, segs)
+                if plans:
+                    actual = core.read_state(Path(sf).with_suffix(".lxc.json"))
+                    checks.append(_c("OK" if svc("ndppd") else "FAIL", "ndppd", "LXC NDP 代理"))
+                    for vmid, plan in plans.items():
+                        entry = actual.get(vmid, {})
+                        rc, output, _ = _run(["ip", "-j", "-6", "route", "show", "exact", plan["network"]])
+                        ok = (not rc and entry.get("via") and entry == dict(plan, via=entry["via"])
+                              and any(r.get("gateway") == entry["via"] and r.get("dev") == plan["bridge"]
+                                      for r in json.loads(output)))
+                        checks.append(_c("OK" if ok else "FAIL", f"LXC {vmid} 路由",
+                                         plan["network"] if ok else "状态或下一跳不匹配"))
             else:
                 checks.append(_c("WARN", "同步状态", "state.json 前缀 {} != 当前 {}".format(st.get("prefix64"), prefix64)))
         except Exception as e:
-            checks.append(_c("WARN", "同步状态", "无法读取: {}".format(e)))
+            checks.append(_c("FAIL", "同步状态", "无法读取: {}".format(e)))
     else:
         checks.append(_c("WARN", "同步状态", "尚无 {}（运行一次 ipv6sync run）".format(sf)))
 
@@ -129,8 +147,7 @@ def run_doctor(config_path=None):
     ddns_file = cfg.get("DDNS_CONFIG") or "/etc/ipv6sync/ddns.json"
     if os.path.exists(ddns_file):
         try:
-            import json
-            d = json.load(open(ddns_file))
+            d = core.read_state(ddns_file)
             tok = bool(d.get("api_token") or d.get("global_key"))
             checks.append(_c("OK" if d.get("base_host") and tok else "WARN", "DDNS 配置",
                              "base_host={} · 凭据{}".format(d.get("base_host", "未设置"), "已配置" if tok else "未配置")))

@@ -65,10 +65,12 @@ echo "==> IPv6Sync ${VERSION} 安装开始（$(date '+%F %T')）"
 # ---------- 1. 备份现有安装 ----------
 TS="$(date +%Y%m%d-%H%M%S)"
 if [[ -d "$ETC_DIR" || -d "$INSTALL_DIR" ]]; then
-    mkdir -p "$BACKUP_DIR/$TS"
-    [[ -d "$ETC_DIR" ]] && cp -a "$ETC_DIR" "$BACKUP_DIR/$TS/etc-ipv6sync" 2>/dev/null || true
-    [[ -d "$INSTALL_DIR" ]] && cp -a "$INSTALL_DIR" "$BACKUP_DIR/$TS/opt-ipv6sync" 2>/dev/null || true
-    [[ -f "$SERVICE_DST" ]] && cp -a "$SERVICE_DST" "$BACKUP_DIR/$TS/" || true
+    install -d -m 700 "$BACKUP_DIR"
+    mkdir -m 700 "$BACKUP_DIR/$TS"
+    [[ -d "$ETC_DIR" ]] && cp -a "$ETC_DIR" "$BACKUP_DIR/$TS/etc-ipv6sync"
+    [[ -d "$INSTALL_DIR" ]] && cp -a "$INSTALL_DIR" "$BACKUP_DIR/$TS/opt-ipv6sync"
+    [[ -f "$SERVICE_DST" ]] && cp -a "$SERVICE_DST" "$BACKUP_DIR/$TS/"
+    [[ -d "$VAR_DIR" ]] && cp -a "$VAR_DIR" "$BACKUP_DIR/$TS/var-ipv6sync"
     echo "==> 已备份现有配置/程序到 $BACKUP_DIR/$TS"
 fi
 
@@ -94,9 +96,18 @@ fi
 
 # ---------- 3. 安装程序文件 ----------
 mkdir -p "$ETC_DIR" "$VAR_DIR" "$LOG_DIR" /usr/local/sbin
-rm -rf "$INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
-cp -a "$SELF_DIR/src/ipv6sync" "$INSTALL_DIR/ipv6sync"
+STAGE="$(mktemp -d /opt/.ipv6sync.XXXXXXXX)"
+cp -a "$SELF_DIR/src/ipv6sync" "$STAGE/ipv6sync"
+(cd "$STAGE" && /usr/bin/python3 -m ipv6sync self-test >/dev/null)
+if [[ -d "$INSTALL_DIR/ipv6sync" ]]; then
+    mv "$INSTALL_DIR/ipv6sync" "$STAGE/previous"
+fi
+if ! mv "$STAGE/ipv6sync" "$INSTALL_DIR/ipv6sync"; then
+    [[ ! -d "$STAGE/previous" ]] || mv "$STAGE/previous" "$INSTALL_DIR/ipv6sync"
+    exit 1
+fi
+rm -rf -- "${STAGE:?}"
 chown -R root:root "$INSTALL_DIR"
 chmod 700 "$ETC_DIR"
 
@@ -111,7 +122,7 @@ chmod -R a+rX "$INSTALL_DIR"
 # ---------- 4. systemd 服务 / cron ----------
 sed "s|@INSTALL_DIR@|$INSTALL_DIR|g" "$SELF_DIR/packaging/systemd/ipv6sync-panel.service" > "$SERVICE_DST"
 systemctl daemon-reload
-systemctl enable ipv6sync-panel.service >/dev/null 2>&1 || true
+systemctl enable ipv6sync-panel.service
 
 sed "s|@BIN@|$BIN|g" "$SELF_DIR/packaging/cron.d/ipv6sync" > "$CRON_DST"
 chmod 644 "$CRON_DST"
@@ -121,7 +132,7 @@ chmod 644 "$LOGROTATE_DST"
 # ---------- 5. 配置迁移 / 首次生成 ----------
 if [[ ! -f "$ETC_DIR/config.toml" && -f "$ETC_DIR/config.py" ]]; then
     echo "==> 检测到旧版 config.py，自动迁移到 config.toml ..."
-    "$BIN" migrate-config || echo "  （迁移跳过或失败，旧 config.py 仍会被兼容读取）"
+    "$BIN" migrate-config
 fi
 
 if [[ ! -f "$ETC_DIR/config.toml" ]]; then

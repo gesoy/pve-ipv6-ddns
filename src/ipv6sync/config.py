@@ -77,6 +77,9 @@ def _load_legacy_py(path):
 
 def _normalise(data):
     """Return internal uppercase dict from TOML-ish lowercase dict."""
+    for flag in ("auto_ddns", "AUTO_DDNS"):
+        if flag in data and type(data[flag]) is not bool:
+            raise ConfigError(f"{flag} 必须是布尔值")
     out = {"LXC": list(data.get("LXC", data.get("lxc", [])))}
     mapping = {
         "WAN_IF": "wan_interface",
@@ -230,11 +233,8 @@ def dumps_config_toml(cfg):
 
 
 def write_config_toml(path, cfg):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(dumps_config_toml(cfg))
-    os.replace(tmp, path)
+    from .storage import write_file
+    write_file(path, dumps_config_toml(cfg), 0o600)
 
 
 def migrate_legacy_config(src=None, dst=None):

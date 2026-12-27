@@ -25,15 +25,12 @@
    - `/72` 网段 = `base + subnet_index << 56`（第 5 段 0x100 步进）
    - 网关 `network + gateway_offset`，池范围把预留和网关偏移挖掉
    - `proxy_ips` = 池内全部地址 + 预留地址（不含网关）
-5. `verify_live_layout()`：如果 state 相同 + 桥地址都在 + NDP 代理对账通过 + 服务 active → 直接返回（幂等，无写盘无重启）
-6. `apply_all()`：
-   - 写 `/etc/sysctl.d/90-ipv6sync.conf` + `sysctl -p`（all.forwarding=1，WAN accept_ra=2，proxy_ndp=1，内网桥 accept_ra=0/autoconf=0）
-   - Kea 配置先经 `kea-dhcp6 -t /dev/stdin` 校验 → 原子 `os.replace`
-   - radvd 配置先经 `radvd -c -C <tmp>` 校验 → 原子替换
-   - 地址/NDP 代理：**先加新增项，再删旧项**（避免中断窗口）
-   - `layout` 变化时：`systemctl stop kea-dhcp6-server` → 删除 `/var/lib/kea/kea-leases6.csv*` → 重启 → 保证 VM 尽快拿新租约
-   - 写 `/var/lib/ipv6sync/state.json`
-   - 可选：延迟 `ddns_delay` 秒调用 `ipv6sync sync-ddns`
+5. `live_plan()` 读取内核中的网桥地址和 NDP 代理，只处理上次记录或本次期望的条目。修复重启丢失的对象，跳过已经存在的新增项。
+6. `apply_all()` 比较服务状态、配置文件、内核 sysctl 和实际网络。服务配置需要应用时，先校验 Kea 和 radvd，再更新 sysctl、补齐地址与代理、重启有变化的服务。服务检查通过后才撤销旧地址和代理。
+   - 仅在已有状态确认 /64 切换时停 Kea，把已知租约文件移到 `/var/lib/kea/ipv6sync-previous/`。同名备份会被下一次归档覆盖。
+   - `.pending` 标记服务待重试，`.archived` 防止重试时再次移走新租约。变更涉及多个进程和内核对象，失败后由下一轮继续处理，无法保证全局事务回滚。
+   - 状态通过同目录临时文件、fsync 和原子替换持久化。损坏的 JSON 会报错并保留现场。
+7. `delegation.sync()` 检查 LXC 路由归属、链路本地下一跳、ndppd 规则及来宾配置。网络布局变化时可延迟触发 DDNS。
 
 ## DDNS 同步（panel.py）
 
@@ -43,7 +40,7 @@
 - 记录命名：默认 VM 名 → `sanitize_label`；同名冲突 → `-<vmid>` 并写 `name_claims` 持久化防漂移
 - 安全删除：只删 `comment == pve-ipv6sync-panel` 或 `managed_ids` 中记录；临时无 IP 的 VM 记录受保护不清
 - 写入 Cloudflare：`GET /zones?name=` 自动定位 Zone → `GET dns_records?type=AAAA` → 按需 POST/PUT/DELETE
-- 重试：429 按 Retry-After 等一次；所有错误进 `last_sync.message` 和 `results`
+- 重试：429 按 Retry-After 等一次。创建记录遇到连接中断时，下一轮先重读列表再决定是否创建。同步错误进 `last_sync.message` 和 `results`
 
 ## 面板运维
 

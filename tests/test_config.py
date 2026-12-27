@@ -38,7 +38,8 @@ class TestConfig(unittest.TestCase):
             p = os.path.join(d, "config.toml")
             cfg = self._sample()
             cfggo.write_config_toml(p, cfg)
-            raw = open(p, "rb").read()
+            with open(p, "rb") as f:
+                raw = f.read()
             data = tomllib.loads(raw.decode("utf-8"))
             self.assertEqual(data["wan_interface"], "vmbr0")
             self.assertEqual(len(data["segments"]), 2)

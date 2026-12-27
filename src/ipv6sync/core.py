@@ -6,7 +6,8 @@ core logic: layout calculation, Kea/radvd/sysctl rendering, prefix detection,
 NDP proxy planning and applying changes.
 """
 
-import glob
+from pathlib import Path
+from .storage import read_json as read_state, write_file
 import ipaddress
 import json
 import os
@@ -50,6 +51,15 @@ def compute_segments(cfg):
     used_idx = set()
 
     wan_if = cfg.get("WAN_IF")
+    def validate_iface(name):
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}", name or "") or name == "lo":
+            raise ValueError(f"无效网络接口: {name!r}")
+
+    validate_iface(wan_if)
+    if not cfg["SEGMENTS"] and not cfg.get("LXC"):
+        raise ValueError("请先配置 segments 或 lxc，已暂停网络变更")
+    for dns in cfg.get("DNS_SERVERS", []):
+        ipaddress.IPv6Address(dns)
     for item in cfg["SEGMENTS"]:
         iface = item["interface"]
         idx = int(item["subnet_index"])
@@ -57,8 +67,9 @@ def compute_segments(cfg):
             raise ValueError("subnet_index 必须在 0~255 之间: {}".format(idx))
         if iface == wan_if:
             raise ValueError("内网桥 {} 不能与外网口 WAN_IF ({}) 相同，否则会把 PVE 自身公网搞断！".format(iface, wan_if))
-        if iface in ("lo",):
-            raise ValueError("不能把回环口 {} 配为内网桥".format(iface))
+        validate_iface(iface)
+        if idx in used_idx:
+            raise ValueError(f"subnet_index 重复配置: {idx}")
         if iface in used_ifaces:
             raise ValueError("interface 重复配置: {}".format(iface))
         used_ifaces.add(iface)
@@ -76,8 +87,8 @@ def compute_segments(cfg):
         seen_offs = set()
         for key, off in item.get("reservations", {}).items():
             off = int(off)
-            if off == 0 or off == gw_off:
-                raise ValueError("{} 固定分配偏移 {} 与网关或网段基地址冲突".format(iface, off))
+            if not 0 < off < 2**56 or off == gw_off:
+                raise ValueError("{} 固定分配偏移 {} 超出 /72 或与网关冲突".format(iface, off))
             if off in seen_offs:
                 raise ValueError("{} 多个固定分配配置使用了同一个偏移 {}".format(iface, off))
             seen_offs.add(off)
@@ -102,6 +113,8 @@ def compute_segments(cfg):
 def build_layout(prefix64, segments):
     """根据当前 /64 前缀计算每个 /72 的具体地址。返回 dict: iface -> 地址信息。"""
     net64 = ipaddress.ip_network(str(prefix64), strict=False)
+    if net64.version != 6 or net64.prefixlen != 64:
+        raise ValueError("需要 IPv6 /64 前缀")
     base_int = int(net64.network_address)
     layout = {}
 
@@ -130,7 +143,7 @@ def build_layout(prefix64, segments):
 
         res_addrs = []
         for key, off in s["reservations"]:
-            res_addrs.append((key, str(net72.network_address + off)))
+            res_addrs.append([key, str(net72.network_address + off)])
 
         # 需要在 WAN 口做 NDP 代理的地址 = 动态池全部地址 + 固定分配地址（不含网关本身）
         pool_count = s["pool_end"] - s["pool_start"] + 1
@@ -237,18 +250,18 @@ def render_sysctl(cfg):
         "net.ipv6.conf.all.forwarding = 1",
         "net.ipv6.conf.default.forwarding = 1",
         # 开启转发后内核默认忽略 RA，必须对 WAN 设为 2 才能继续自动获取上级前缀和默认路由
-        "net.ipv6.conf.{}.forwarding = 1".format(wan),
-        "net.ipv6.conf.{}.accept_ra = 2".format(wan),
-        "net.ipv6.conf.{}.accept_ra_defrtr = 1".format(wan),
-        "net.ipv6.conf.{}.proxy_ndp = 1".format(wan),
+        "net.ipv6.conf.{}.forwarding = 1".format(wan.replace(".", "/")),
+        "net.ipv6.conf.{}.accept_ra = 2".format(wan.replace(".", "/")),
+        "net.ipv6.conf.{}.accept_ra_defrtr = 1".format(wan.replace(".", "/")),
+        "net.ipv6.conf.{}.proxy_ndp = 1".format(wan.replace(".", "/")),
     ]
     for s in cfg["SEGMENTS"]:
         i = s["interface"]
         lines += [
-            "net.ipv6.conf.{}.disable_ipv6 = 0".format(i),
-            "net.ipv6.conf.{}.forwarding = 1".format(i),
-            "net.ipv6.conf.{}.accept_ra = 0".format(i),   # 内网桥不接受 RA，防止出现奇怪的内网默认路由
-            "net.ipv6.conf.{}.autoconf = 0".format(i),
+            "net.ipv6.conf.{}.disable_ipv6 = 0".format(i.replace(".", "/")),
+            "net.ipv6.conf.{}.forwarding = 1".format(i.replace(".", "/")),
+            "net.ipv6.conf.{}.accept_ra = 0".format(i.replace(".", "/")),   # 内网桥不接受 RA，防止出现奇怪的内网默认路由
+            "net.ipv6.conf.{}.autoconf = 0".format(i.replace(".", "/")),
         ]
     return "\n".join(lines) + "\n"
 
@@ -302,117 +315,102 @@ def detect_prefix64(wan_if):
 
     # 取 WAN 口上的全球单播地址（2000::/3，排除 fe80 链路本地和 fc00::/7 ULA）
     _, addr_out, _ = run(["ip", "-o", "-6", "addr", "show", "dev", wan_if, "scope", "global"])
-    candidates = []  # [(cidr, is_deprecated, is_tentative, addr)]
-    for line in addr_out.splitlines():
-        toks = line.split()
-        if "inet6" not in toks:
+    chosen = select_wan_address(addr_out, src)
+    if not chosen:
+        raise RuntimeError(f"{wan_if} 没有可用公网 IPv6，保留现有配置")
+    return str(ipaddress.IPv6Network(f"{chosen}/64", strict=False))
+
+
+def select_wan_address(output, src):
+    candidates = []
+    for line in output.splitlines():
+        fields = line.split()
+        if "inet6" not in fields or {"deprecated", "tentative", "dadfailed"}.intersection(fields):
             continue
-        pos = toks.index("inet6")
-        cidr = toks[pos + 1]
-        addr = ipaddress.IPv6Address(cidr.split("/")[0])
-        if addr not in ipaddress.IPv6Network("2000::/3"):
-            continue
-        deprecated = "deprecated" in toks
-        tentative = "tentative" in toks
-        candidates.append((cidr, deprecated, tentative, addr))
-
-    if not candidates:
-        raise RuntimeError("{} 上没找到公网 IPv6（2000::/3），请检查上级交换机和网络连接".format(wan_if))
-
-    # 优先：非 deprecated、非 tentative；其次非 tentative；最后任意
-    good = [c for c in candidates if not c[1] and not c[2]] or \
-           [c for c in candidates if not c[2]] or candidates
-
-    # 如果刚才 route get 拿到的 src 在这些候选里且属于非废弃地址，优先用它（最贴近真实出网情况）
-    chosen = None
-    if src:
-        for cidr, dep, tent, addr in good:
-            if addr == src:
-                chosen = cidr
-                break
-    if chosen is None:
-        chosen = good[0][0]
-
-    return str(ipaddress.ip_network(chosen, strict=False))
+        addr = ipaddress.IPv6Interface(fields[fields.index("inet6") + 1]).ip
+        if addr in ipaddress.IPv6Network("2000::/3"):
+            if src and addr == ipaddress.IPv6Address(src):
+                return str(addr)
+            candidates.append(addr)
+    return str(candidates[0]) if candidates else ""
 
 
 def iface_exists(iface):
     return os.path.exists("/sys/class/net/{}".format(iface))
 
 
-def verify_live_layout(state, layout, wan_if):
-    """即使前缀没变，也检查网桥地址/NDP 代理/配置文件是否被人手动删过或重启丢失。"""
-    if state.get("prefix64") is None:
-        return False
-
-    # 服务必须处于 active 状态（防止外部手动 stop 后脚本误判正常）
-    rc_k, _, _ = run(["systemctl", "is-active", "--quiet", "kea-dhcp6-server"])
-    rc_r, _, _ = run(["systemctl", "is-active", "--quiet", "radvd"])
-    if rc_k != 0 or rc_r != 0:
-        return False
-
-    _, addr_out, _ = run(["ip", "-o", "-6", "addr", "show"])
-    for iface, info in layout.items():
-        cidr = info["gateway_cidr"]
-        found = False
-        for line in addr_out.splitlines():
-            toks = line.split()
-            if len(toks) >= 4 and toks[1] == iface and "inet6" in toks and toks[toks.index("inet6") + 1] == cidr:
-                found = True
-                break
-        if not found:
-            return False
-
-    _, proxy_out, _ = run(["ip", "-6", "neigh", "show", "proxy", "dev", wan_if])
-    live_proxies = set()
-    for line in proxy_out.splitlines():
-        toks = line.split()
-        if toks:
-            try:
-                live_proxies.add(str(ipaddress.IPv6Address(toks[0])))
-            except ValueError:
-                live_proxies.add(toks[0])
-    desired_proxies = set()
-    for info in layout.values():
-        desired_proxies.update(info["proxy_ips"])
-    # 只关心：需要的代理是否都在；上次我们加过的、现在不需要的是否残留。
-    # 用户手工加的其他 NDP 代理不属于我们管理，不影响判定，避免每分钟无谓重启 Kea。
-    old_proxies = set(state.get("proxy_ips", []))
-    if (desired_proxies - live_proxies) or ((old_proxies - desired_proxies) & live_proxies):
-        return False
-
-    return state.get("layout") == layout
+SYSCTL = "/etc/sysctl.d/90-ipv6sync.conf"
 
 
-def write_file(path, content, mode=0o644):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+def live_plan(state, layout, wan_if):
+    """Only consider objects in the old or desired set. Never sweep unrelated entries."""
+    bridges, proxies, _ = plan_neigh_and_addr_ops(state, layout, wan_if)
+    _, addresses, _ = run(["ip", "-o", "-6", "addr", "show"], check=True)
+    live = {}
+    for line in addresses.splitlines():
+        fields = line.split()
+        if "inet6" in fields:
+            iface = fields[1].split("@")[0]
+            live.setdefault(iface, set()).add(fields[fields.index("inet6") + 1])
+    relevant = {}
+    old = state.get("bridges", {})
+    for iface in old.keys() | bridges.keys():
+        tracked = set(old.get(iface, [])) | set(bridges.get(iface, []))
+        relevant[iface] = sorted(tracked & live.get(iface, set()))
+
+    def proxy_set(dev):
+        _, output, _ = run(["ip", "-6", "neigh", "show", "proxy", "dev", dev], check=True)
+        return {str(ipaddress.IPv6Address(line.split()[0])) for line in output.splitlines() if line.strip()}
+
+    old_wan = state.get("wan_if", wan_if)
+    tracked = set(state.get("proxy_ips", []))
+    previous = tracked if old_wan == wan_if else set()
+    observed = {"bridges": relevant, "proxy_ips": proxy_set(wan_if) & (previous | set(proxies))}
+    _, _, commands = plan_neigh_and_addr_ops(observed, layout, wan_if)
+    if old_wan != wan_if and iface_exists(old_wan):
+        for ip in sorted(tracked & proxy_set(old_wan)):
+            commands.append(["ip", "-6", "neigh", "del", "proxy", ip, "dev", old_wan])
+    commands.sort(key=lambda cmd: cmd[3] == "del")
+    return bridges, proxies, commands
 
 
-def read_state(path):
-    if not os.path.exists(path):
-        return {}
+def matches(path, content):
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+        return Path(path).read_text(encoding="utf-8") == content
+    except FileNotFoundError:
+        return False
+
+
+def sysctl_matches(text):
+    for line in text.splitlines():
+        key, expected = line.split(" = ")
+        path = Path("/proc/sys") / key.translate(str.maketrans("./", "/."))
+        try:
+            if path.read_text().strip() != expected:
+                return False
+        except FileNotFoundError:
+            return False
+    return True
+
+
+def archive_leases(directory=Path("/var/lib/kea")):
+    """Called only with Kea stopped after a confirmed prefix change."""
+    backup = directory / "ipv6sync-previous"
+    backup.mkdir(mode=0o700, exist_ok=True)
+    for suffix in ("", ".1", ".2", ".completed", ".pid", ".output"):
+        path = directory / ("kea-leases6.csv" + suffix)
+        if path.is_file():
+            path.replace(backup / path.name)
 
 
 def apply_all(cfg, prefix64, layout, segments, dry_run=False):
     wan_if = cfg["WAN_IF"]
     state_file = cfg["STATE_FILE"]
     state = read_state(state_file)
-
     kea_text = json.dumps(render_kea(layout, segments, cfg), indent=2, ensure_ascii=False)
     radvd_text = render_radvd(layout, segments, cfg)
     sysctl_text = render_sysctl(cfg)
-
-    new_bridges, new_proxies, net_cmds = plan_neigh_and_addr_ops(state, layout, wan_if)
+    new_bridges, new_proxies, net_cmds = live_plan(state, layout, wan_if)
 
     if dry_run:
         log("[dry-run] 当前使用 /64 前缀: {}".format(prefix64))
@@ -441,76 +439,74 @@ def apply_all(cfg, prefix64, layout, segments, dry_run=False):
     if missing:
         raise RuntimeError("以下网卡/网桥不存在: {}，请先在 PVE 创建并启动它们".format(", ".join(missing)))
 
-    # 1. sysctl 持久化 + 立即生效
-    write_file("/etc/sysctl.d/90-ipv6sync.conf", sysctl_text)
-    run(["sysctl", "-p", "/etc/sysctl.d/90-ipv6sync.conf"], check=True)
-
-    # 2. 先用 kea-dhcp6 -t /dev/stdin 从标准输入校验语法（Kea 2.6 的 -t <文件> 在部分 Debian 版本上会误报打不开）
-    #    通过后再原子替换正式配置文件，权限设为 0644 供 _kea 用户读取
-    p_chk = subprocess.run(["kea-dhcp6", "-t", "/dev/stdin"], input=kea_text, text=True, capture_output=True)
-    if p_chk.returncode != 0:
-        raise RuntimeError("生成的 Kea 配置语法校验失败，已中止网络变更：\n{}".format(p_chk.stderr.strip()))
-    # 原子替换到目标路径（放在同目录，避免跨文件系统 rename 失败）
-    kea_dst_tmp = cfg["KEA_CONFIG"] + ".ipv6sync"
-    write_file(kea_dst_tmp, kea_text, mode=0o644)
-    os.replace(kea_dst_tmp, cfg["KEA_CONFIG"])
-
-    radvd_tmp = cfg["RADVD_CONFIG"] + ".ipv6sync.tmp"
-    write_file(radvd_tmp, radvd_text)
-    rc, _, err = run(["radvd", "-c", "-C", radvd_tmp])
-    if rc != 0:
-        try:
-            os.remove(radvd_tmp)
-        except OSError:
-            pass
-        raise RuntimeError("生成的 radvd 配置语法校验失败，已中止：\n{}".format(err))
-    os.replace(radvd_tmp, cfg["RADVD_CONFIG"])
-
-    # 3. 执行桥 IP 和 NDP 代理增删（先加新，再删旧）
-    for cmd in net_cmds:
-        rc, _, err = run(cmd)
-        # 删除已经不在的地址/代理不算致命错误；添加失败则报错
-        if rc != 0 and (" add " in " {} ".format(" ".join(cmd))):
-            raise RuntimeError("执行失败 {}: {}".format(" ".join(cmd), err))
-        if rc != 0:
-            log("警告（忽略）: {} -> {}".format(" ".join(cmd), err))
-
-    # 4. 先停服务再清旧租约文件！Kea memfile 在 reload 时不会丢弃内存租约，且运行中删 CSV 会被 .bak 覆盖还原。
-    #    只有网段布局变了才清租约；单纯配置修补尽量用 restart 让新池立即生效。
-    run(["systemctl", "enable", "kea-dhcp6-server"])
-    run(["systemctl", "enable", "radvd"])
-    if state.get("layout") != layout:
-        run(["systemctl", "stop", "kea-dhcp6-server"], timeout=30)
-        patterns = [
-            "/var/lib/kea/kea-leases6.csv*",
-        ]
-        removed = set()
-        for pat in patterns:
-            for f in glob.glob(pat):
-                if f not in removed:
-                    try:
-                        os.remove(f)
-                        removed.add(f)
-                    except FileNotFoundError:
-                        pass
-
-    # 5. 重启 Kea 和 radvd 让新前缀地址池生效
-    for svc in ("kea-dhcp6-server", "radvd"):
-        run(["systemctl", "restart", svc], check=True, timeout=40)
-
     new_state = {
-        "prefix64": prefix64,
-        "layout": layout,
-        "bridges": new_bridges,
-        "proxy_ips": new_proxies,
+        "prefix64": prefix64, "wan_if": wan_if, "layout": layout,
+        "bridges": new_bridges, "proxy_ips": new_proxies,
     }
-    os.makedirs(os.path.dirname(state_file), exist_ok=True)
-    write_file(state_file, json.dumps(new_state, indent=2, ensure_ascii=False))
+    services = {"kea-dhcp6-server": (cfg["KEA_CONFIG"], kea_text),
+                "radvd": (cfg["RADVD_CONFIG"], radvd_text)}
+    pending = Path(state_file + ".pending")
+    restart = [svc for svc, (path, content) in services.items()
+               if pending.exists() or not matches(path, content)
+               or run(["systemctl", "is-active", "--quiet", svc])[0]]
+    sysctl_dirty = not matches(SYSCTL, sysctl_text) or not sysctl_matches(sysctl_text)
+    changed_prefix = bool(state.get("prefix64") and state["prefix64"] != prefix64)
+    archived = Path(state_file + ".archived")
+    rotate = changed_prefix and not matches(archived, prefix64)
+    if rotate and "kea-dhcp6-server" not in restart:
+        restart.insert(0, "kea-dhcp6-server")
+    if not restart and not sysctl_dirty and not net_cmds and new_state == state and not archived.exists():
+        return
+
+    if restart:
+        check = subprocess.run(["kea-dhcp6", "-t", "/dev/stdin"], input=kea_text,
+                               text=True, capture_output=True, timeout=30)
+        if check.returncode:
+            raise RuntimeError("Kea 配置校验失败: " + (check.stderr or check.stdout).strip())
+        tmp = Path(cfg["RADVD_CONFIG"] + ".ipv6sync.tmp")
+        write_file(tmp, radvd_text)
+        try:
+            run(["radvd", "-c", "-C", str(tmp)], check=True)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    if sysctl_dirty:
+        write_file(SYSCTL, sysctl_text)
+        run(["sysctl", "-p", SYSCTL], check=True)
+    for cmd in net_cmds:
+        if cmd[3] == "add":
+            run(cmd, check=True)
+
+    if restart:
+        # A failed restart must be retried even if the new files already match.
+        write_file(pending, prefix64, 0o600)
+        for svc in restart:
+            path, content = services[svc]
+            write_file(path, content)
+            run(["systemctl", "enable", svc], check=True)
+            if svc == "kea-dhcp6-server" and rotate:
+                run(["systemctl", "stop", svc], check=True, timeout=40)
+                try:
+                    archive_leases()
+                    write_file(archived, prefix64, 0o600)
+                finally:
+                    run(["systemctl", "start", svc], check=True, timeout=40)
+            else:
+                run(["systemctl", "restart", svc], check=True, timeout=40)
+            run(["systemctl", "is-active", "--quiet", svc], check=True)
+        pending.unlink()
+
+    for cmd in net_cmds:
+        if cmd[3] == "del":
+            run(cmd, check=True)
+
+    write_file(state_file, json.dumps(new_state, indent=2, ensure_ascii=False), 0o600)
+    archived.unlink(missing_ok=True)
 
     log("ipv6sync 已同步: /64={}，网段数={}".format(prefix64, len(segments)))
 
-    # 6. 若启用了 DDNS 并已配置基础域名，在后台延迟触发一次 DDNS 更新（给 VM 留出续约拿新 IP 的时间）
-    if cfg.get("AUTO_DDNS", True):
+    # 若启用了 DDNS 并已配置基础域名，在后台延迟触发一次 DDNS 更新（给 VM 留出续约拿新 IP 的时间）
+    if state.get("layout") != layout and cfg.get("AUTO_DDNS", True):
         ddns_cfg = cfg.get("DDNS_CONFIG") or "/etc/ipv6sync/ddns.json"
         cli = None
         for c in ("/usr/local/sbin/ipv6sync", "/usr/local/bin/ipv6sync"):
@@ -539,8 +535,17 @@ def cmd_run(dry_run=False):
     layout = build_layout(prefix64, segments)
 
     plans = delegation.layout(cfg, prefix64, segments)
-    if dry_run or not verify_live_layout(read_state(cfg["STATE_FILE"]), layout, wan_if):
-        apply_all(cfg, prefix64, layout, segments, dry_run=dry_run)
+    _, wan_addrs, _ = run(["ip", "-o", "-6", "addr", "show", "dev", wan_if, "scope", "global"], check=True)
+    networks = [ipaddress.IPv6Network(p["network"]) for p in (*layout.values(), *plans.values())]
+    for line in wan_addrs.splitlines():
+        fields = line.split()
+        if "inet6" in fields:
+            address = ipaddress.IPv6Interface(fields[fields.index("inet6") + 1]).ip
+            if any(address in net for net in networks):
+                raise ValueError(f"配置网段覆盖 WAN 地址 {address}，请更换 subnet_index")
+    if plans:
+        delegation.check_proxy_owner()
+    apply_all(cfg, prefix64, layout, segments, dry_run=dry_run)
     if dry_run:
         for vmid, plan in plans.items():
             log(f"[dry-run] LXC {vmid}: {plan}")
@@ -578,7 +583,7 @@ def self_test():
     assert layout["vmbr1"]["network"] == "240e:1111:2222:3333::/72", layout["vmbr1"]["network"]
     assert layout["vmbr1"]["gateway_cidr"] == "240e:1111:2222:3333::1/72"
     assert layout["vmbr1"]["pool_summary"] == "240e:1111:2222:3333::2 - 240e:1111:2222:3333::5"
-    assert layout["vmbr1"]["reservations"] == [("bc:24:11:11:22:33", "240e:1111:2222:3333::a")]
+    assert layout["vmbr1"]["reservations"] == [["bc:24:11:11:22:33", "240e:1111:2222:3333::a"]]
 
     # 预留地址落在地址池中间时，应把池切开（示例：池 2~10，预留 5 和 8）
     cfg_hole = json.loads(json.dumps(cfg))

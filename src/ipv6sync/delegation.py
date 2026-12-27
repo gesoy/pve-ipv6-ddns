@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from .storage import write_file
+
 MARK = '# managed by ipv6sync (LXC)\n'
 NDP = Path('/etc/ndppd.conf')
 GUEST = Path(__file__).with_name('lxc_guest.py')
@@ -47,19 +49,21 @@ def run(*args):
     return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
-def proxy(wan, plans):
+def check_proxy_owner():
     if NDP.exists() and not NDP.read_text().startswith(MARK):
         raise RuntimeError('Refusing to overwrite unmanaged /etc/ndppd.conf')
+
+
+def proxy(wan, plans):
+    check_proxy_owner()
     rules = ''.join('    rule %s {\n        static\n    }\n' % p['network']
                     for p in plans.values())
     text = MARK + 'proxy %s {\n    router no\n%s}\n' % (wan, rules)
     if not plans:
         run('systemctl', 'stop', 'ndppd')
-        NDP.write_text(MARK)
+        write_file(NDP, MARK)
     elif not NDP.exists() or NDP.read_text() != text:
-        tmp = NDP.with_suffix('.ipv6sync')
-        tmp.write_text(text)
-        tmp.replace(NDP)
+        write_file(NDP, text)
         run('systemctl', 'restart', 'ndppd')
     else:
         run('systemctl', 'start', 'ndppd')
@@ -70,15 +74,14 @@ def sync(cfg, plans):
     old = json.loads(state.read_text()) if state.exists() else {}
     if not old and not plans:
         return
-    if NDP.exists() and not NDP.read_text().startswith(MARK):
-        raise RuntimeError('Refusing to overwrite unmanaged /etc/ndppd.conf')
+    check_proxy_owner()
     active = {}
     errors = []
     for vmid, plan in plans.items():
         guest = ['pct', 'exec', vmid, '--']
-        if run('pct', 'status', vmid) != 'status: running':
-            continue
         try:
+            if run('pct', 'status', vmid) != 'status: running':
+                continue
             data = json.loads(run(*guest, 'ip', '-j', '-6', 'addr', 'show', 'dev',
                                   plan['interface'], 'scope', 'link'))
             addr, = [a['local'] for dev in data for a in dev['addr_info']
@@ -90,7 +93,8 @@ def sync(cfg, plans):
             owned.add((addr, plan['bridge']))
             if any((r.get('gateway'), r.get('dev')) not in owned for r in routes):
                 raise ValueError('route already owned by another device')
-            run('ip', '-6', 'route', 'replace', plan['network'], 'via', addr, 'dev', plan['bridge'])
+            if not any(r.get('gateway') == addr and r.get('dev') == plan['bridge'] for r in routes):
+                run('ip', '-6', 'route', 'replace', plan['network'], 'via', addr, 'dev', plan['bridge'])
             active[vmid] = dict(plan, via=addr)
         except (ValueError, subprocess.SubprocessError) as exc:
             errors.append(f'LXC {vmid}: {exc}')
@@ -104,19 +108,19 @@ def sync(cfg, plans):
         try:
             run('pct', 'exec', vmid, '--', 'python3', '-c', script, json.dumps(plans.get(vmid, {})))
         except subprocess.SubprocessError:
+            if vmid in old:
+                active[vmid] = old[vmid]
             errors.append(f'LXC {vmid}: failed to apply addresses')
     for vmid in plans.keys() - active.keys():
         if vmid in old:
             active[vmid] = old[vmid]
-    if errors:
-        raise RuntimeError('; '.join(errors))
     for plan in old.values():
         if plan['network'] not in {p['network'] for p in active.values()}:
             routes = json.loads(run('ip', '-j', '-6', 'route', 'show', 'exact', plan['network']))
             if any(r.get('gateway') == plan['via'] and r.get('dev') == plan['bridge'] for r in routes):
                 run('ip', '-6', 'route', 'del', plan['network'], 'via', plan['via'], 'dev', plan['bridge'])
     if active != old:
-        tmp = state.with_suffix('.tmp')
-        tmp.write_text(json.dumps(active, indent=2))
-        tmp.replace(state)
+        write_file(state, json.dumps(active, indent=2), 0o600)
         print('LXC IPv6:', active)
+    if errors:
+        raise RuntimeError('; '.join(errors))
